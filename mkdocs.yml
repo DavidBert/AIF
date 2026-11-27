@@ -48,7 +48,7 @@ nav:
       - Course and practical session: conformal/conformal.md
 
     - Modern Computer Vision:
-      - Course: vlm/vlm.md
+      - Course and practical session: vlm/vlm.md
 
     - Retrieval-Augmented Generation:
       - Course and practical session: rag/rag.md
