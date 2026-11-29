@@ -156,7 +156,7 @@
     <ul class="dropdown-menu">
             
 <li>
-    <a href="../vlm/vlm.html" class="dropdown-item">Course</a>
+    <a href="../vlm/vlm.html" class="dropdown-item">Course and practical session</a>
 </li>
     </ul>
   </li>
@@ -197,6 +197,10 @@
 <li>
     <a href="project.html" class="dropdown-item active" aria-current="page">Project presentation</a>
 </li>
+                                    
+<li>
+    <a href="Docker_compose_annoy.html" class="dropdown-item">Help on Docker Compose and Annoy</a>
+</li>
                                 </ul>
                             </li>
                             <li class="nav-item">
@@ -216,7 +220,7 @@
                                 </a>
                             </li>
                             <li class="nav-item">
-                                <a rel="next" class="nav-link disabled">
+                                <a rel="next" href="Docker_compose_annoy.html" class="nav-link">
                                     Next <i class="fa fa-arrow-right"></i>
                                 </a>
                             </li>
@@ -256,7 +260,11 @@
               <ul class="nav flex-column">
               </ul>
             </li>
-            <li class="nav-item" data-bs-level="2"><a href="#part-4-natural-language-movie-discovery" class="nav-link">Part 4 — Natural Language Movie Discovery</a>
+            <li class="nav-item" data-bs-level="2"><a href="#part-4-recommending-movies-from-their-posters-cnn-vs-clip" class="nav-link">Part 4 — Recommending Movies from their Posters: CNN vs CLIP</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
+            <li class="nav-item" data-bs-level="2"><a href="#part-5-natural-language-movie-discovery-rag" class="nav-link">Part 5 — Natural Language Movie Discovery (RAG)</a>
               <ul class="nav flex-column">
               </ul>
             </li>
@@ -290,9 +298,10 @@ Your task is to automate catalog management and enhance the overall user experie
 <ul>
 <li><strong>Automating genre classification</strong> of movies based on their posters or plots.  </li>
 <li><strong>Validating uploaded posters</strong> to ensure they are actual movie posters.  </li>
-<li><strong>Recommending similar movies</strong> based on their plots.  </li>
+<li><strong>Recommending similar movies</strong> based on their plots and on their posters.  </li>
 <li><strong>Helping users discover movies</strong> they might like through natural language interaction.  </li>
 </ul>
+<p>The project is split into <strong>five parts</strong>. Each part comes after the course module that gives you the tools to build it.</p>
 <p>You will:</p>
 <ul>
 <li>Deploy your tools as a <strong>REST API</strong>.  </li>
@@ -340,41 +349,77 @@ You will extend your application to detect whether an image is a valid movie pos
 </ol>
 <hr />
 <h2 id="part-3-predicting-genre-and-recommending-movies-from-plots">Part 3 — Predicting Genre and Recommending Movies from Plots</h2>
-<p>If a poster is unavailable or invalid, you can use the <strong>movie plot</strong> to predict its genre.</p>
-<p>You’ll use <strong>NLP techniques</strong> learned in the course to build this functionality.
-You will be provided with a dataset of movie plots corresponding to the movie posters dataset.  (Beware these are AI generated plots, they are not very good, and it's quite likely that they do not really reflect the movie plot.)
+<p>If a poster is unavailable or invalid, you can use the <strong>movie plot</strong> to predict its genre. Plots are also a natural way to <strong>recommend similar movies</strong>.</p>
+<p>You will be provided with a dataset of movie plots corresponding to the movie posters dataset (the <code>movie_poster_path</code> column links each plot to its poster).
 Download it here: <a href="https://drive.google.com/file/d/1YHwaHYHSqv11_vqQpa7z1CO892B3431p/view?usp=sharing">Movie plots Dataset</a></p>
+<blockquote>
+<p>⚠️ These plots are AI generated: they are not very good, and they quite likely do not reflect the real movie plot. Some movies appear twice.</p>
+</blockquote>
+<p>By this point, you should know how to (NLP sessions 1 and 2):
+- Classify texts with <strong>bag-of-words / TF-IDF</strong> models and with a <strong>fine-tuned Transformer</strong> (DistilBERT).
+- Compute <strong>sentence embeddings</strong> and search them with an <strong>Annoy index</strong> (Part 3 of the second NLP practical session).</p>
 <h3 id="steps_2">✅ Steps</h3>
 <ol>
-<li>Train a model to predict movie genres from plots.  </li>
-<li>Compute and store plot embeddings in an <strong>Annoy index</strong>.  </li>
+<li>Train a model to predict movie genres from plots. <strong>Compare at least two approaches</strong> seen in class (for instance TF-IDF + logistic regression and a fine-tuned DistilBERT) on a held-out test set. Report accuracy and macro-F1 (the genres are imbalanced) in your README, and justify the model you deploy (performance, size, inference time on a CPU).</li>
+<li>Compute the embeddings of all plots with a <strong>sentence-embedding model</strong> (e.g. <code>sentence-transformers/all-MiniLM-L6-v2</code>) and store them in an <strong>Annoy index</strong> (FAISS is also accepted). Save, next to the index, a file mapping each index id to its movie (poster path, genre, plot).</li>
 <li>Add API routes to:</li>
-<li>
-<p>Predict genre from a plot.<br />
-   <!-- - Recommend similar movies based on plot similarity.   --></p>
-</li>
-<li>
-<p>Add buttons to the web interface for:</p>
-</li>
-<li>
-<p>Genre prediction from plot.<br />
-   <!-- - Movie recommendations.   --></p>
-</li>
-<li>
-<p>Update the Docker configuration, rebuild the image, and test locally.  </p>
-</li>
+<li>Predict the genre from a plot.  </li>
+<li>Recommend the <em>k</em> movies whose plots are the most similar to a given plot (or free-text description).  </li>
+<li>Add to the web interface:</li>
+<li>A text box with a button for genre prediction and a button for recommendations.  </li>
+<li>Display the posters of the recommended movies.  </li>
+<li>Update the Docker configuration, rebuild the image, and test locally.  </li>
 <li>Deploy to the cloud and verify everything works.  </li>
 <li>Push all code and Docker files to <strong>GitHub</strong>.  </li>
 </ol>
-<!-- > 💡 Optional: You may deploy the Annoy index in a **separate container** for scalability.  
-> This is good practice but **not required** — you won’t be penalized for keeping it in a single container. -->
-
+<blockquote>
+<p>💡 Optional: You may deploy the index in a <strong>separate container</strong> for scalability (<a href="Docker_compose_annoy.html">help on Docker Compose and Annoy</a>).<br />
+This is good practice but <strong>not required</strong>: you won't be penalized for keeping everything in a single container.</p>
+</blockquote>
 <hr />
-<h2 id="part-4-natural-language-movie-discovery">Part 4 — Natural Language Movie Discovery</h2>
-<p>In this final part, users will be able to <strong>find movies they might like</strong> by chatting with the platform in <strong>natural language</strong>.
-Taking inspiration of what you did in the practical session on RAGs, build a single Annoy index that will be used to retrieve movies based on their plots and posters. How to do this?<br />
-Use CLIP to compute the embeddings of the movie plots and posters and store them in the Annoy index.<br />
-Do not store the annoy index on the github repository, instead host it on a cloud service or just directly add it to your docker image.</p>
+<h2 id="part-4-recommending-movies-from-their-posters-cnn-vs-clip">Part 4 — Recommending Movies from their Posters: CNN vs CLIP</h2>
+<p>Users who like a movie may want movies with a similar poster. But "similar" can mean two things: posters that <strong>look alike</strong> (colors, composition, textures) or posters that <strong>are about the same thing</strong> (a spaceship, a haunted house, a couple). You will build both and compare them.</p>
+<ul>
+<li>A <strong>CNN</strong> pretrained on ImageNet (MobileNetV3) describes what an image looks like.</li>
+<li><strong>CLIP</strong> (Modern Computer Vision session) embeds images in a space shared with text, closer to what an image means. It can also search posters with a text query.</li>
+</ul>
+<p>Some pointers:
+- With <code>torchvision</code>, an image embedding is the output of the convolutional part of the network after global average pooling, before the classifier.
+- With Hugging Face <code>transformers</code>, <code>CLIPModel</code> has a method to embed images and another to embed texts (e.g. <code>openai/clip-vit-base-patch32</code>). Both land in the same space, so a text query can search an index of images.
+- Normalize your embeddings and use the <strong>angular</strong> metric in Annoy, as in the NLP session.</p>
+<h3 id="steps_3">✅ Steps</h3>
+<ol>
+<li>Compute the poster embeddings with <strong>MobileNetV3</strong> and with <strong>CLIP</strong>, and store them in <strong>two Annoy indexes</strong>, with the file mapping ids to movies.</li>
+<li><strong>Compare the two models</strong> in your README:</li>
+<li>the <strong>genre agreement at 10</strong> of each model (the fraction of the 10 nearest neighbors that share the genre of the query poster), compared with random neighbors;</li>
+<li><strong>three query posters</strong> for which the two models disagree, with their recommendations, and your interpretation.</li>
+<li>Add API routes to:</li>
+<li>Recommend the <em>k</em> movies with the most similar posters to an uploaded poster, with a parameter to choose the model (<code>mobilenet</code> or <code>clip</code>).  </li>
+<li>Search posters with a <strong>text query</strong> (CLIP only).  </li>
+<li>Add to the web interface:</li>
+<li>A poster upload that shows the recommendations of <strong>both models side by side</strong>.  </li>
+<li>A text box to search posters.  </li>
+<li>Update the Docker configuration (use the <strong>CPU build of PyTorch</strong> to keep your image small), rebuild the image, and test locally.  </li>
+<li>Deploy to the cloud and verify everything works.  </li>
+<li>Push all code and Docker files to <strong>GitHub</strong>.  </li>
+</ol>
+<hr />
+<h2 id="part-5-natural-language-movie-discovery-rag">Part 5 — Natural Language Movie Discovery (RAG)</h2>
+<p>In this final part, users will be able to <strong>find movies they might like</strong> by chatting with the platform in <strong>natural language</strong>, e.g. <em>"I want a funny movie about a road trip, with a colorful poster"</em>. Take inspiration from the practical sessions on <strong>Retrieval-Augmented Generation</strong>.</p>
+<h3 id="steps_4">✅ Steps</h3>
+<ol>
+<li><strong>Retrieve</strong> candidate movies for the user's request with the indexes you already have:</li>
+<li>the <strong>plot index</strong> (sentence embeddings) for what the movie is about;</li>
+<li>the <strong>CLIP poster index</strong> for what the poster shows.<blockquote>
+<p>Why not encode the plots with CLIP? Its text encoder truncates inputs to 77 tokens and was trained on short image captions, not on paragraphs.</p>
+</blockquote>
+</li>
+<li><strong>Combine</strong> the two lists of candidates into one ranking (for instance with <a href="https://plg.uwaterloo.ca/~gvcormac/cormacksigir09-rrf.pdf">reciprocal rank fusion</a>, or by normalizing and adding the scores). Explain your choice in the README.</li>
+<li><strong>Generate</strong> the answer with an LLM: give it the user's request and the retrieved movies (genre, plot), and ask it to recommend only movies from this list and to explain why. You may run a small open model (e.g. the Qwen3 models of the RAG session) or call an LLM API.</li>
+<li>Add an API route for the conversation, and a <strong>chat interface</strong> (e.g. <code>gr.ChatInterface</code>) that also displays the posters of the recommended movies.</li>
+<li>Never put API keys in your repository or in your Docker image: pass them as <strong>environment variables</strong> (or secrets of your cloud provider).</li>
+<li>Update the Docker configuration, rebuild the image, test locally, deploy to the cloud, and push everything to <strong>GitHub</strong>.</li>
+</ol>
 <hr />
 <h2 id="general-instructions">⚙️ General Instructions</h2>
 <ul>
@@ -386,10 +431,11 @@ Do not store the annoy index on the github repository, instead host it on a clou
 <li>☁️ Do <strong>not store model weights or datasets</strong> in the repository.  </li>
 <li>Host them on a cloud service (e.g., Google Drive).  </li>
 <li>Your Dockerfile should <strong>download them at runtime</strong> if needed.  </li>
+<li>The same applies to your <strong>Annoy indexes</strong>: host them, or build them into your Docker image, but do not commit them.  </li>
 </ul>
 <hr />
 <h2 id="evaluation-criteria">Evaluation Criteria</h2>
-<p>Each part of the project is worth <strong>5 points</strong>, distributed as follows:</p>
+<p>Each of the five parts is worth <strong>5 points</strong> (the total is then scaled to 20), distributed as follows:</p>
 <table>
 <thead>
 <tr>

@@ -8,7 +8,7 @@
         
         
         <link rel="shortcut icon" href="../img/favicon.ico">
-        <title>Course - AI Frameworks</title>
+        <title>Course and practical session - AI Frameworks</title>
         <link href="../css/bootstrap.min.css" rel="stylesheet">
         <link href="../css/fontawesome.min.css" rel="stylesheet">
         <link href="../css/brands.min.css" rel="stylesheet">
@@ -156,7 +156,7 @@
     <ul class="dropdown-menu">
             
 <li>
-    <a href="vlm.html" class="dropdown-item active" aria-current="page">Course</a>
+    <a href="vlm.html" class="dropdown-item active" aria-current="page">Course and practical session</a>
 </li>
     </ul>
   </li>
@@ -196,6 +196,10 @@
                                     
 <li>
     <a href="../project/project.html" class="dropdown-item">Project presentation</a>
+</li>
+                                    
+<li>
+    <a href="../project/Docker_compose_annoy.html" class="dropdown-item">Help on Docker Compose and Annoy</a>
 </li>
                                 </ul>
                             </li>
@@ -244,6 +248,10 @@
               <ul class="nav flex-column">
               </ul>
             </li>
+            <li class="nav-item" data-bs-level="2"><a href="#practical-session" class="nav-link">Practical session</a>
+              <ul class="nav flex-column">
+              </ul>
+            </li>
               </ul>
             </li>
         </ul>
@@ -255,7 +263,17 @@
 <h2 id="course-slides">Course slides</h2>
 <iframe src="slides/index.html" width="100%" style="aspect-ratio: 16 / 9; border: 1px solid #ddd;" allow="fullscreen" allowfullscreen></iframe>
 
-<p><a href="slides/index.html" target="_blank">Open the slides in a new tab</a></p></div>
+<p><a href="slides/index.html" target="_blank">Open the slides in a new tab</a></p>
+<h2 id="practical-session">Practical session</h2>
+<p>Three notebooks, about one hour each. Run them on Colab with a GPU runtime (<em>Runtime → Change runtime type → T4 GPU</em>).</p>
+<ol>
+<li><strong>Vision Transformers:</strong> build a ViT from scratch, compare it with a CNN on a small dataset, look inside a pretrained ViT, and train a linear probe on it.
+   <a href="https://colab.research.google.com/github/DavidBert/AIF/blob/main/vlm/AIF_vision_1_ViT.ipynb"><img alt="Open In Colab" src="https://colab.research.google.com/assets/colab-badge.svg" /></a></li>
+<li><strong>CLIP:</strong> implement the contrastive loss, build a text-to-image search engine, a zero-shot classifier, and find what CLIP cannot do.
+   <a href="https://colab.research.google.com/github/DavidBert/AIF/blob/main/vlm/AIF_vision_2_CLIP.ipynb"><img alt="Open In Colab" src="https://colab.research.google.com/assets/colab-badge.svg" /></a></li>
+<li><strong>Vision-language models:</strong> open SmolVLM, count its image tokens, rewrite its forward pass and decoding loop by hand, and test it where CLIP failed.
+   <a href="https://colab.research.google.com/github/DavidBert/AIF/blob/main/vlm/AIF_vision_3_VLM.ipynb"><img alt="Open In Colab" src="https://colab.research.google.com/assets/colab-badge.svg" /></a></li>
+</ol></div>
             </div>
         </div>
 
