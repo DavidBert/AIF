@@ -58,7 +58,7 @@ nav:
       - Quizz: xai_modia/quizz.md
   - Project:
     - Project presentation: project/project.md
-    # - Help on project: project/Docker_compose.md
+    - Help on Docker Compose and Annoy: project/Docker_compose_annoy.md
   #   - Project evaluation: project/Assignment.md
   # - Schedule: schedule.md
   #- Evaluation: evaluation.md
