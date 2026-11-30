@@ -49,6 +49,7 @@ nav:
 
     - Modern Computer Vision:
       - Course and practical session: vlm/vlm.md
+      - Quizz: vlm/quizz.md
 
     - Retrieval-Augmented Generation:
       - Course and practical session: rag/rag.md
