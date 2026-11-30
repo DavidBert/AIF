@@ -39,7 +39,7 @@ nav:
   #     - Project: xai/project.md
     - Introduction to Natural Language Processing (NLP):
       - Course and practical session: nlp/nlp.md
-      - Quizz: nlp/quizz.md
+  #    - Quizz: nlp/quizz.md
   #   #   - Project: nlp.md
     - Out-of-Distribution and Anomaly Detection:
       - Course and practical session: ood/ood.md
@@ -49,7 +49,7 @@ nav:
 
     - Modern Computer Vision:
       - Course and practical session: vlm/vlm.md
-      - Quizz: vlm/quizz.md
+  #    - Quizz: vlm/quizz.md
 
     - Retrieval-Augmented Generation:
       - Course and practical session: rag/rag.md
@@ -70,3 +70,8 @@ theme:
   logo: img/logo-insa.jpg
   favicon: img/favicon.ico
   
+
+# Hidden pages: not built, so their URLs return 404. Remove a line to publish the page again.
+exclude_docs: |
+  nlp/quizz.md
+  vlm/quizz.md
