@@ -1,0 +1,9 @@
+/* 50-recap: four columns, one section pictogram each */
+.s50 .s50-grid { display: grid; grid-template-columns: repeat(4, 320px); gap: 0 42px; justify-content: center; align-items: start; }
+.s50 .s50-col { display: flex; flex-direction: column; align-items: center; }
+.s50 .s50-head { font-family: var(--font-display); font-weight: 600; font-size: 28px; color: var(--muted); margin-bottom: 14px; white-space: nowrap; }
+.s50 .s50-head .n { color: var(--accent); margin-right: 10px; }
+.s50 .s50-box { position: relative; width: 320px; }
+.s50 .s50-frame { position: absolute; left: 0; top: 0; width: 320px; height: 320px; border-radius: 14px; border: 2px solid var(--line); box-sizing: border-box; }
+.s50 .s50-pic { width: 320px; height: 320px; }
+.s50 .s50-cap { margin: 22px 0 0; font-size: 28px; line-height: 1.25; text-align: center; min-height: 2.5em; }

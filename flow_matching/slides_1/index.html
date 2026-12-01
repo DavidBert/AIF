@@ -1,0 +1,926 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flow matching</title>
+<meta name="deck-footer" content="Flow matching · David Bertoin">
+<meta name="description" content="75-minute lecture: flow matching, from moving distributions to latent diffusion transformers (David Bertoin).">
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.css">
+<link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="assets/css/anims.css">
+<link rel="stylesheet" href="assets/css/deck.css">
+<link rel="stylesheet" href="assets/css/fm.css">
+<link rel="stylesheet" href="assets/css/slides/12-sampling.css">
+<link rel="stylesheet" href="assets/css/slides/15-velocity-field.css">
+<link rel="stylesheet" href="assets/css/slides/16-euler.css">
+<link rel="stylesheet" href="assets/css/slides/21-only-samples.css">
+<link rel="stylesheet" href="assets/css/slides/28-code.css">
+<link rel="stylesheet" href="assets/css/slides/29-quiz-one-step.css">
+<link rel="stylesheet" href="assets/css/slides/50-recap.css">
+<link rel="stylesheet" href="assets/css/slides/51-reading.css">
+<link rel="stylesheet" href="assets/css/slides/52-credits.css">
+<link rel="stylesheet" href="assets/css/slides/53-questions.css">
+</head>
+<body>
+<div id="viewport"><div id="stage"><div class="deck">
+
+<!-- ===== 00-title ===== -->
+<section class="slide title-slide" data-section="Opening" data-min="0.5">
+  <div class="logos">
+    <span class="lg"><img src="assets/img/insa-logo.png" alt="INSA Toulouse" style="height:70px"></span>
+    <span class="lg"><img src="assets/img/wikistat-logo.png" alt="WikiStat" style="height:50px"></span>
+  </div>
+  <div class="tmain" style="grid-template-columns:1.05fr 1fr">
+    <div class="brackets">
+      <h1>Flow matching</h1>
+      <div class="who">From noise to images, video and sound</div>
+      <div class="who small" style="margin-top:22px">David Bertoin · INSA Toulouse · 2026</div>
+    </div>
+    <div class="stack" style="align-items:center;gap:0">
+      <div class="anim" data-anim="s00-title" data-autoplay style="width:640px;height:610px"></div>
+      <div class="media-cap"><span class="c-noise">noise</span> → <span class="c-data">data</span>: the exact flow of a 2D toy</div>
+    </div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 0:00 → 0:30</b> · 0.5 min · <span style="opacity:.6">00-title</span></p>
+    <p><b>Say:</b> Today: one idea that sits behind almost every image, video and sound generator released in the last two years. On the right, blue noise points follow a flow and land on a cat-shaped cloud of data points. By the end of the lecture you will know how to learn that flow.</p>
+    <p><b>Clicks:</b> none. The animation on the right loops by itself (fresh noise each round) and pauses when the slide is not shown.</p>
+    <p><b>Exact / source:</b> exact toy: 320 points drawn from N(0, I), moved along the exact flow-matching trajectories (RK4 under the closed-form marginal velocity) of a Gaussian mixture shaped like a cat outline. No network involved; slide 13 shows the same flow in detail.</p>
+  </aside>
+</section>
+
+<!-- ===== g0-timeline ===== -->
+<section class="slide g0" data-section="Generative models" data-min="1" data-scripts="assets/js/data/genfam-toy.js,assets/js/data/trilemma.js">
+  <h2>Generative models: a short history</h2>
+  <div class="body">
+    <div class="anim" data-anim="g0-timeline" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 0:30 → 1:30</b> · 1 min · <span style="opacity:.6">g0-timeline</span></p>
+    <p><b>Say:</b> Before flow matching, four families of generative models. Each one learns a map from simple noise to data, in its own way. Every small picture is a real tiny model of that family, trained today on the same 2D cat and fed the same 400 noise points. Flow matching is the youngest, and it is what today's image, video and sound generators use.</p>
+    <p><b>Clicks:</b> step 0 the axis and the VAE (2013) · 1 GAN (2014) · 2 normalizing flows (2015) · 3 diffusion (2015 idea, 2020 DDPM) · 4 flow matching (2022), highlighted: today. Each new picture: the blue noise points glide to that model's samples (the glide is a straight display interpolation; start and end points are real). The axis is not to scale.</p>
+    <p><b>Exact / source:</b> thumbnails are real runs (run 2026-11-21, GENFAM, lab/genfam_*.py): VAE decoder samples, GAN generator at iteration 8000, RealNVP (8 couplings), DDPM (200 ancestral steps), flow matching (Euler, 32 steps), all from the same noise. References (checked on arXiv): VAE: Kingma &amp; Welling, Auto-Encoding Variational Bayes, Dec 2013, arXiv:1312.6114. GAN: Goodfellow et al., Generative Adversarial Networks, Jun 2014, arXiv:1406.2661. Flows: Dinh, Krueger &amp; Bengio, NICE, Oct 2014, arXiv:1410.8516; Rezende &amp; Mohamed, Variational Inference with Normalizing Flows, May 2015, arXiv:1505.05770; Dinh, Sohl-Dickstein &amp; Bengio, Real NVP, May 2016, arXiv:1605.08803. Diffusion: Sohl-Dickstein et al., Deep Unsupervised Learning using Nonequilibrium Thermodynamics, Mar 2015, arXiv:1503.03585; Ho, Jain &amp; Abbeel, DDPM, Jun 2020, arXiv:2006.11239. Flow matching: Lipman et al., Flow Matching for Generative Modeling, Oct 2022, arXiv:2210.02747; Liu, Gong &amp; Liu, Rectified Flow, Sep 2022, arXiv:2209.03003; Albergo &amp; Vanden-Eijnden, Stochastic Interpolants, Sep 2022, arXiv:2209.15571.</p>
+  </aside>
+</section>
+
+<!-- ===== g1-vae ===== -->
+<section class="slide g1" data-min="2" data-scripts="assets/js/data/genreal.js,assets/js/data/trilemma.js">
+  <h2>VAE: squeeze an image into a small Gaussian code</h2>
+  <div class="body">
+    <div class="anim" data-anim="g1-vae" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 1:30 → 3:30</b> · 2 min · <span style="opacity:.6">g1-vae</span></p>
+    <p><b>Say:</b> A variational autoencoder squeezes each image through a funnel: here 784 pixel values become just 2 numbers, and not a point but a small Gaussian (a mean μ and a spread σ). The decoder draws a z from that blob and rebuilds the image: recognisable but blurry. The loss has two terms. Reconstruction wants every digit to get its own distinct code; the KL term pulls every code's Gaussian towards N(0, I). Without it (same network, same seed) the codes sprawl wherever they like; with it they fill the unit Gaussian, so the whole latent space is covered and a z drawn from N(0, I) decodes to something sensible. That is how we generate: one network pass, every digit appears, but blurry.</p>
+    <p><b>Clicks:</b> 0 one real test digit (a 7) · 1 the encoder funnel squeezes it into μ = (−0.02, 1.28), σ = (0.07, 0.05): a tiny blob on the latent plane (the inset magnifies ×5; σ is about 0.07, so each blob is small compared with the unit circle) · 2 a z is drawn from the blob, the decoder turns it into a blurry 7; then a 2 and a 0 flick through the same pipeline, back to the 7 · 3 the codes of 1500 test digits for the network trained without KL: they sprawl over ±20, std (8.4, 5.0); the 1s run out to x ≈ 40 (view zoomed out about ×9) · 4 the same digits with the KL term: each point moves to its VAE code while the view zooms back in; std (0.98, 1.06); the loss with its real averages · 5 the 12 exported z ~ N(0, I) are decoded into new digits; triangle: fast and diverse, not sharp.</p>
+    <p><b>Why blurry:</b> with a 2-number code many different images share nearly the same z, and the decoder (trained with a per-pixel loss) answers with their average. The bottleneck is extreme here: the 4 comes back as a 9 and the 9 as an 8-ish blob. The KL costs little reconstruction: 143.9 nats with KL vs 141.0 without. Without KL the autoencoder's decoder, fed z ~ N(0, I), still gives blurry digits, but over 2000 draws it never produces a 1 or a 7: those codes live far from the origin. Link to section 4: the autoencoder of latent models (Stable Diffusion, FLUX) has a much larger code (thousands of numbers) and a tiny KL weight; it is used for compression, and flow matching does the generating.</p>
+    <p><b>Exact / source:</b> real run 2026-11-21 (GENREAL, lab/real_vae.py): MLP 784-400-2 / 2-400-784, BCE + KL with β = 1, 30 epochs on MNIST, 631 188 parameters; the autoencoder is the same network and seed trained without KL. Every image, μ, σ, z, code and sample is real; the flights, the codes leaving the origin in click 3 and the morph in click 4 are display interpolations between real positions. Loss values are test-set averages per image (nats). The bottom line under the triangle uses a judge classifier (test accuracy 98.75 %) on 2000 samples: 47 % of VAE samples get a top-class probability ≥ 0.9 (GAN 74 %, real digits 94 %); every class appears (the rarest is 5 at 2.1 %). This "recognised" score is a crude proxy: it rewards digit-like shapes, not realism. Triangle verdicts are qualitative, after Xiao, Kreis &amp; Vahdat 2022 (arXiv:2112.07804). Kingma &amp; Welling 2013, arXiv:1312.6114.</p>
+  </aside>
+</section>
+
+<!-- ===== g2-gan ===== -->
+<section class="slide g2" data-min="2" data-scripts="assets/js/data/genreal.js,assets/js/data/trilemma.js">
+  <h2>GAN: a generator plays against a discriminator</h2>
+  <div class="body">
+    <div class="anim" data-anim="g2-gan" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 3:30 → 5:30</b> · 2 min · <span style="opacity:.6">g2-gan</span></p>
+    <p><b>Say:</b> A GAN has two networks playing a game. The generator G turns 64 random numbers into an image; the discriminator D looks at an image and outputs one number, the probability that it is real. D is trained to tell real digits from generated ones, G is trained, through D, to fool it: a minimax game. There is no likelihood and no encoder anywhere: G never sees a real image, it only gets D's verdict. Because D punishes anything that does not look real, blur gets punished, so samples are sharp, and sampling is one network pass. The historical weakness: training is an unstable game, and G can drop or under-produce parts of the data (mode dropping, or full mode collapse).</p>
+    <p><b>Clicks:</b> step 0 the generator: the 64 numbers of the noise vector go into G, out comes a meaningless speckle (the real image at iteration 0) · 1 the discriminator: a real digit and the generated image go into D, which gives 0.89 to the real 8 and 0.29 to the generated blob (real per-image values at iteration 500) · 2 the game: D pushes its bars apart (real to 1, generated to 0), G's signal runs back from D's output through D into G: push the generated bar up · 3 training plays from iteration 0 to 30,000: the same 8 noise vectors turn from speckle into digits; the bars are D's means over 12 real and 12 generated images: 0.50 / 0.50 at the start (untrained D), widest apart around iterations 500 to 3,000 (0.87 / 0.22 at 3,000), closer at the end (0.66 / 0.37) · 4 what it misses: digit classes among 2000 generated vs 2000 real digits: 1s are over-produced (20.4% vs 11.7%), 0s under-produced (2.5% vs 8.8%); then the triangle: quality yes, fast sampling yes, diversity no.</p>
+    <p><b>Honest details:</b> at iteration 0 D is untrained and says 0.50 to everything. At iteration 100 all 12 images were the same speckle (a brief early collapse that went away; visible for a split second in click 3). The digit imbalance is imbalance, not collapse: every digit appears. D's opinion of a real image depends on what G currently makes: at the end the real 0 gets only 0.13 and the real 1s 0.36 and 0.50, while the real 4 gets 0.93. Losses settle at g ≈ 1.4, d ≈ 0.95. "Recognised" (74% for the GAN vs 47% for the VAE, 94% for real test digits) is the share of 2000 samples that a digit classifier (98.8% test accuracy) labels with probability ≥ 0.9: a crude proxy, it rewards digit-like shapes, not realism, and ignores diversity within a class. The triangle positions are qualitative (after Xiao, Kreis &amp; Vahdat 2022, arXiv:2112.07804).</p>
+    <p><b>Exact / source:</b> real run 2026-11-21 (lab/real_gan.py, GENREAL): MLP GAN on MNIST, G 64-256-512-784, D 784-512-256-1, non-saturating loss, Adam 2e-4, batch 128, 30,000 iterations on CPU (264 s). The grey strip is the actual first fixed noise vector (64 numbers, seed 2026, grey level = value). Images are the generator's outputs for the same fixed noise vectors at checkpoints 0, 100, 500, 1000, 3000, 8000, 15000, 30000; the counter and bars are interpolated between checkpoints for display only. Goodfellow et al. 2014, "Generative Adversarial Nets", arXiv:1406.2661.</p>
+  </aside>
+</section>
+
+<!-- ===== g3-flows ===== -->
+<section class="slide g3" data-min="1.5" data-scripts="assets/js/data/genreal.js,assets/js/data/trilemma.js">
+  <h2>Normalizing flow: a network you can run backwards</h2>
+  <div class="body">
+    <div class="anim" data-anim="g3-flows" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 5:30 → 7:00</b> · 1.5 min · <span style="opacity:.6">g3-flows</span></p>
+    <p><b>Say:</b> A normalizing flow is built only from invertible layers, each with a cheap Jacobian determinant. Run forward, it turns an image into a code z of exactly the same size (784 numbers in, 784 out, nothing thrown away, unlike the VAE); run backward, it gives the image back exactly. Because the map is invertible, the change-of-variables formula, log p(x) = log N(f(x); 0, I) + log |det ∂f/∂x|, gives the exact likelihood of every image, and training is plain maximum likelihood. The price: the architecture is constrained, the latent has the full dimension of the image, and the samples are grainy. Keep this family in mind: flow matching also defines an invertible map from noise to data, but through an ODE integrated over time, with no constraint at all on the network (the "continuous normalizing flow" lineage).</p>
+    <p><b>Clicks:</b> 1 forward: the digit 0 crosses the 10 layers (each lights up in turn) and comes out as z = f(x), which looks like noise; 784 numbers on both sides · 2 backward: z goes back through the same layers in reverse order and the 0 reappears, round-trip error at most 4.2 × 10⁻⁷ on a 0–1 pixel scale; then the 1 and the 2 make the same round trip quickly · 3 fresh Gaussian noise runs backwards and becomes a new digit; 8 more real samples appear: digit-like but grainy · 4 the triangle: fast sampling yes (one network pass), diversity yes (every image has its code, exact likelihood), quality no.</p>
+    <p><b>Exact / source:</b> real run 2026-11-21 (GENREAL): RealNVP-style flow, 10 affine coupling layers (checkerboard / complement masks, MLP conditioners), 14.7 M parameters, max likelihood on MNIST with uniform dequantisation, 6 epochs on CPU. Every digit, z picture, inverse and sample on the slide is a real output. z is shown with grey = 0, black = −3, white = +3. Round-trip error over all 10 000 test digits: at most 2.0 × 10⁻⁶. Honest details: test bits per dimension 2.37 and still falling when training stopped (4.03 after epoch 1); for clean digits z has std 0.65 (not 1, because training used dequantisation noise) and keeps a faint ghost of the digit; lowering the temperature to 0.7 did not clean the samples (it made them less recognisable). The noise picture in click 3 is drawn in the browser on the same grey scale; the sample it turns into came from a fixed z ~ N(0, I) (seed 2026). The cross-fade inside the stack is a display device (intermediate layer outputs are not shown). "Recognised" = share of 2000 samples that a small digit classifier (98.75% test accuracy) labels with probability ≥ 0.9: 18% for the flow vs 74% for the GAN and 94% for real test digits. This is a crude proxy (it rewards digit-like shapes; it dumps 48% of the flow samples into "3"). The triangle is qualitative, after Xiao, Kreis &amp; Vahdat 2022 (arXiv:2112.07804). References: NICE, Dinh, Krueger &amp; Bengio 2014 (arXiv:1410.8516); Rezende &amp; Mohamed 2015, "Variational inference with normalizing flows" (arXiv:1505.05770); RealNVP, Dinh, Sohl-Dickstein &amp; Bengio 2016 (arXiv:1605.08803).</p>
+  </aside>
+</section>
+
+<!-- ===== g4-diffusion ===== -->
+<section class="slide g4" data-min="1.5" data-scripts="assets/js/data/genfam-toy.js,assets/js/data/trilemma.js">
+  <h2>Diffusion: destroy with noise, learn to undo it</h2>
+  <div class="body">
+    <div class="anim" data-anim="g4-diffusion" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 7:00 → 8:30</b> · 1.5 min · <span style="opacity:.6">g4-diffusion</span></p>
+    <p><b>Say:</b> Diffusion starts from the other end. Destroying data is easy: add a little Gaussian noise, again and again, until nothing of the cat is left; no learning there. The network learns only to undo one small step. To generate, start from pure noise and undo the steps one by one, injecting a little fresh noise at every step: that is why the paths are jittery. The results are excellent and nothing is dropped, but every step is a network call: here 200 per sample, hundreds to thousands at image scale. We will not need diffusion's maths in this lecture: flow matching keeps the idea "from noise to data in many small steps" with a simpler, deterministic formulation.</p>
+    <p><b>Clicks:</b> 0 the data cloud · 1 forward: 60 data points dissolve into noise over 200 noising steps (the others fade out) · 2 reverse: the model walks 60 noise points back to the cat, 200 steps, with fresh noise each step; the counter runs to 200 and the cat only appears near the end (roughly the last 40 steps); then all 400 samples, with the last 60 steps of eight paths kept as jittery trails · 3 the triangle: quality and diversity yes, fast sampling no.</p>
+    <p><b>Exact / source:</b> real run 2026-11-21 (GENFAM): DDPM, T = 200, cosine schedule, ε-prediction MLP (52k parameters), ancestral sampling with σ²<sub>k</sub> = β<sub>k</sub>. The forward points follow one simulated forward chain (snapshots every 25 steps); the reverse paths are the real sampling trajectories (snapshots every 5 steps); between snapshots the motion is a display interpolation. Deck time t = step / 200 (noise at step 0); the DDPM index runs the other way. Toy metrics: precision 0.958, coverage 1.0, 200 network calls. The triangle verdict is the textbook one at image scale, qualitative, after Xiao, Kreis &amp; Vahdat 2022 (arXiv:2112.07804): diffusion models give high quality and good mode coverage, but sampling needs many network evaluations. References: Sohl-Dickstein, Weiss, Maheswaranathan &amp; Ganguli 2015 (arXiv:1503.03585); DDPM, Ho, Jain &amp; Abbeel 2020 (arXiv:2006.11239).</p>
+  </aside>
+</section>
+
+<!-- ===== g5-trilemma ===== -->
+<section class="slide g5" data-min="1.5" data-scripts="assets/js/data/genfam-toy.js,assets/js/data/trilemma.js">
+  <h2>Flow matching: the same road, straightened</h2>
+  <div class="body">
+    <div class="anim" data-anim="g5-trilemma" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 8:30 → 10:00</b> · 1.5 min · <span style="opacity:.6">g5-trilemma</span></p>
+    <p><b>Say:</b> Put the families on one triangle: high quality, fast sampling, diversity. VAEs and normalizing flows are fast and cover everything but are blurry; GANs are sharp and fast but drop modes; diffusion is sharp and complete but slow. Flow matching, today's subject, sits right next to diffusion: same quality, same coverage, because it learns the same kind of road from noise to data. What changes is the shape of the road: straight and deterministic instead of jittery, so far fewer steps are needed, and that is the move towards the fast corner. Be honest: plain flow matching still needs several steps (8 is already worse on the toy); one-step generation comes from distillation and newer objectives (lecture 2). The rest of the lecture: what it makes, then how it works.</p>
+    <p><b>Clicks:</b> 0 the empty triangle · 1 VAE and normalizing flow on the fast–diversity edge, GAN on the quality–fast edge · 2 diffusion on the quality–diversity edge · 3 flow matching takes its place beside diffusion, same point of the same edge, framed as a pair ("same quality, same diversity"); on the right, the same 10 noise points: diffusion's jittery paths (200 stochastic steps) vs flow matching's smooth paths (32 Euler steps), and both models at 200 steps: 96% vs 95% of samples on the outline · 4 a green arrow grows from the pair towards the fast corner (200 steps → 32 → 8), the corner turns half green; on the right, flow matching at 32 steps (95%) and 8 steps (84%); under the corner: going all the way takes distillation (lecture 2).</p>
+    <p><b>Exact / source:</b> positions on the triangle are qualitative, after Xiao, Kreis &amp; Vahdat 2022, "Tackling the generative learning trilemma with denoising diffusion GANs" (arXiv:2112.07804); the arrow means fewer steps, not a loss of quality or diversity. Thumbnails and paths: real runs 2026-11-21 (GENFAM) on the cat toy, same noise for every model. Numbers: lab/genfam_fair.py (GENFAM.md, "Fair comparison at equal step counts"), same metric (share of samples within 0.1 of one of the 61 component means), 5000 fresh noise points, s.e. ±0.3 points: DDPM 200 ancestral steps 96.2%; flow matching Euler 200 steps 95.1%, 64 steps 94.7%, 32 steps 94.6%, 8 steps 84.1%; both cover all 61 parts. The 1-point gap at 200 steps is real on this toy (same in 3 training seeds) but small: tiny 4-layer MLPs on a very thin target (σ = 0.03), where diffusion's injected noise may help correct small errors (a guess, not tested); it does not transfer to images. At image scale, with the same DiT-XL/2 backbone, parameters and training compute (ImageNet 256×256, 7M steps, cfg 1.5), the flow/interpolant version is slightly better: FID 2.27 for DiT-XL vs 2.06 for SiT-XL (SDE sampler) and 2.15 (ODE sampler) (Ma et al. 2024, SiT, arXiv:2401.08740, Table 1 and Table 7; the abstract quotes 2.06). Flow matching: Lipman et al. 2022 (arXiv:2210.02747); rectified flow: Liu, Gong &amp; Liu 2022 (arXiv:2209.03003), which straightens the paths further ("reflow") for one- or few-step sampling.</p>
+  </aside>
+</section>
+
+<!-- ===== 01-images ===== -->
+<section class="slide s01" data-section="Opening" data-min="1.5">
+  <h2>Flow matching makes images</h2>
+  <div class="body">
+    <div class="anim" data-anim="s01-images" style="height:660px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 10:00 → 11:30</b> · 1.5 min · <span style="opacity:.6">01-images</span></p>
+    <p><b>Say:</b> Seven pictures from seven open models released between 2024 and 2026. None of them is a photo or a painting: each one started as pure Gaussian noise. All of these models are trained with flow matching (or rectified flow, its twin), the method of today's lecture.</p>
+    <p><b>Clicks:</b> 1 the noise tiles resolve into the images, one after the other · 2 the captions (model · organisation).</p>
+    <p><b>Exact / source:</b> official samples from the model repositories / cards: Z-Image (Tongyi-MAI, Alibaba, 2025), FLUX.1 (Black Forest Labs, 2024, a "rectified flow transformer"), Lumina-Image 2.0 (Alpha-VLLM, 2025, "flow-based diffusion transformer"), FLUX.2 [dev] (Black Forest Labs, 2025, "flow matching transformer"), PRX (Photoroom, 2025, two prompts), FLUX.2 [klein] (Black Forest Labs, 2026). The noise-to-image cross-fade is only a visual effect; the real generation process is on slide 6 and in the rest of the lecture. Full sources on the credits slide.</p>
+  </aside>
+</section>
+
+<!-- ===== 02-video ===== -->
+<section class="slide s02" data-min="1.5">
+  <h2>…and video</h2>
+  <div class="body">
+    <div class="anim" data-anim="s02-video" style="height:640px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 11:30 → 13:00</b> · 1.5 min · <span style="opacity:.6">02-video</span></p>
+    <p><b>Say:</b> The same family of models now makes video. A video is just a bigger block of numbers (frames × height × width × colour), and the method does not change. Left: a polar bear driving through lava; top right: a raccoon brought to life from a still image; bottom right: a candle flame with its smoke.</p>
+    <p><b>Clicks:</b> 1 the captions (model · organisation). The clips loop silently while the slide is shown.</p>
+    <p><b>Exact / source:</b> official samples. Wan2.2 (Alibaba, 2025), text-to-video, 4 s cut from the promo video on the Wan2.2-T2V-A14B model card; the Wan report (arXiv:2503.20314) trains with flow matching. LTX-Video (Lightricks, 2024), an image-to-video example from the model card (the conditioning image is not shown); the paper (arXiv:2501.00103) trains with rectified flow. Mochi 1 preview (Genmo, 2024), one tile of the card's sample grid (10 fps source); its official training code regresses the velocity on a straight noise–data line (the pre-training objective itself is not stated). Full sources on the credits slide.</p>
+  </aside>
+</section>
+
+<!-- ===== 03-sound ===== -->
+<section class="slide s03" data-min="1.5" data-scripts="assets/js/data/media-peaks.js">
+  <h2>…and sound</h2>
+  <div class="body">
+    <div class="anim" data-anim="s03-sound" style="height:640px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 13:00 → 14:30</b> · 1.5 min · <span style="opacity:.6">03-sound</span></p>
+    <p><b>Say:</b> And sound: a voice, a piece of music, a sound effect. All three are generated; nobody recorded them. The speech voice is synthetic (zero-shot: the model imitates a short reference voice), the music came from a five-word prompt, the basketball scene from one sentence.</p>
+    <p><b>Clicks:</b> 1 plays the speech · 2 the music · 3 the sound effect (each click stops the previous clip; going back stops everything). Clicking a round button also plays / pauses that clip. If the browser refuses to play, a "click ▶ to play" hint appears: click the button.</p>
+    <p><b>Exact / source:</b> official demo samples. Speech: F5-TTS (SWivid, 2024, arXiv:2410.06885, "flow matching with Diffusion Transformer"), first sentence of a zero-shot English demo. Music: ACE-Step v1 3.5B (ACE Studio × StepFun, 2025, arXiv:2506.00045), 10 s of an instrumental demo, prompt "sonata, piano, Violin, B Flat Major, allegro". Sound effect: TangoFlux (DeCLaRe Lab, SUTD + Lambda, 2024, arXiv:2412.21037), prompt "A basketball bounces rhythmically on a court, shoes squeak against the floor, and a referee's whistle cuts through the air." Waveforms are the real peak envelopes of the files.</p>
+  </aside>
+</section>
+
+<!-- ===== 04-one-recipe ===== -->
+<section class="slide s04" data-min="1.5" data-scripts="assets/js/data/media-peaks.js">
+  <h2>One recipe behind all of them</h2>
+  <div class="body">
+    <div class="anim" data-anim="s04-one-recipe" style="height:660px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 14:30 → 16:00</b> · 1.5 min · <span style="opacity:.6">04-one-recipe</span></p>
+    <p><b>Say:</b> Image, video, sound: very different objects, one recipe. Each starts as random noise of the right shape, and a network tells it, step after step, which way to move until it becomes data. Learning that "which way", the velocity field, is what flow matching does.</p>
+    <p><b>Clicks:</b> 1 the image row: noise slides into a picture · 2 the video row: four noise frames become four frames of a clip · 3 the sound row: noisy bars become the music waveform · 4 the sentence.</p>
+    <p><b>Exact / source:</b> illustrative: each transition is a plain straight-line blend (1 − t)·noise + t·data, the same interpolation the course formalises on slide 23; a real model reaches the image along a learned path (next slide). Media: PRX (Photoroom), four frames (0.5, 3.4, 3.9, 4.4 s) of the LTX-Video image-to-video sample (Lightricks), the ACE-Step music envelope (ACE Studio × StepFun). The same recipe also drives robot-action policies and molecule / protein generators.</p>
+  </aside>
+</section>
+
+<!-- ===== 05-hook ===== -->
+<section class="slide s05" data-min="1.5">
+  <h2>How do you turn noise into a cat?</h2>
+  <div class="body">
+    <div class="anim" data-anim="s05-hook" style="height:660px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 16:00 → 17:30</b> · 1.5 min · <span style="opacity:.6">05-hook</span></p>
+    <p><b>Say:</b> This one I generated myself this morning. The square starts as pure noise; a network trained with flow matching moves it, in 32 small steps, until it becomes a tabby cat. This is the plan of the lecture: what these steps are (section 1), how the network learns the direction (section 2), what the network is (section 3), and why the cat was actually generated as a small 32 × 32 latent and then decoded (section 4).</p>
+    <p><b>Clicks:</b> 1 the big frame plays the real trajectory from t = 0 to t = 1 (about 4 s) and stops on the cat · 2 the nine snapshots t = 0, 1/8, …, 1 side by side · 3 the sentence.</p>
+    <p><b>Exact / source:</b> real run, 2026-11-21: SiT-XL/2 (Ma et al. 2024, arXiv:2401.08740; flow matching, linear path, ImageNet 256 × 256), class 281 "tabby cat", seed 0, guidance w = 4, Euler with 32 uniform steps from t = 0 (noise) to t = 1; snapshots every 4 steps, each latent decoded by the SD VAE. Only the cross-fade between two consecutive snapshots in the big frame is a display effect.</p>
+  </aside>
+</section>
+
+<!-- ===== 10-div-distributions ===== -->
+<section class="slide divider" data-section="Moving distributions" data-min="0.5">
+  <div class="dv-left">
+    <div class="dv-num">01</div>
+    <div class="dv-title">Moving distributions</div>
+    <div class="dv-sub">Generating = transporting noise onto data</div>
+    <ol class="course-map" data-auto></ol>
+  </div>
+  <div class="dv-right">
+    <div class="brackets"><div class="anim" data-anim="sdv-picto" data-opts='{"kind":"clouds"}' data-autoplay style="width:600px;height:600px"></div></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 17:30 → 18:00</b> · 0.5 min · <span style="opacity:.6">10-div-distributions</span></p>
+    <p><b>Say:</b> First question: what does it mean to generate? We will see that it means moving a cloud of noise points onto the cloud of data, along a velocity field.</p>
+    <p><b>Clicks:</b> none (the pictogram loops by itself).</p>
+    <p><b>Exact / source:</b> the pictogram is the exact flow of the cat-outline toy (120 noise points, FM.traj), the same toy as slides 11–16.</p>
+  </aside>
+</section>
+
+<!-- ===== 11-data-cloud ===== -->
+<section class="slide s11" data-min="1.5">
+  <h2>A dataset is a cloud of points</h2>
+  <div class="body">
+    <div class="anim" data-anim="s11-cloud" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 18:00 → 19:30</b> · 1.5 min · <span style="opacity:.6">11-data-cloud</span></p>
+    <p><b>Say:</b> A 256 × 256 colour image is 196,608 numbers, so it is one point in a space with 196,608 dimensions. Every image of the dataset is one such point, and together they form a cloud with a shape. That shape is the data distribution, p_data. We never see p_data itself, only samples of it: the images we collected. The plot is a 2D cartoon: real images occupy a thin, very structured region of a huge space.</p>
+    <p><b>Clicks:</b> 0 one image, its pixels as numbers (8 × 8 mosaic, the red value of each block), and its point · 1 four more images fly to their own points · 2 five hundred points: the cloud takes the shape of a cat outline · 3 the soft gold shade is the density p_data.</p>
+    <p><b>Exact / source:</b> the cloud is the deck's exact 2D toy (a mixture of 52 small Gaussians along a cat outline), 500 samples; the same cloud returns on the next slides. The shade is that density drawn with a wider kernel so it is visible. The numbers are real pixel values of the photo (Chelsea, scikit-image, CC0). Which image lands on which point is illustrative: the 2D positions are a cartoon of the real space.</p>
+  </aside>
+</section>
+
+<!-- ===== 12-sampling ===== -->
+<section class="slide s12" data-min="1.5">
+  <h2>Generating = drawing a new point from the cloud</h2>
+  <div class="body">
+    <div class="anim" data-anim="s12-sampling" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 19:30 → 21:00</b> · 1.5 min · <span style="opacity:.6">12-sampling</span></p>
+    <p><b>Say:</b> Generating an image means drawing a new point from the data cloud: a point that was not in the dataset but lies on its shape. For a Gaussian this is trivial, one line of code gives as many samples as we want. For p_data we have no formula, only the examples we collected. That is the whole problem. Every generative model (GANs, normalising flows, diffusion, flow matching) answers it the same way: learn a map from the easy cloud to the data cloud. They differ in how the map is built.</p>
+    <p><b>Clicks:</b> 1 noise points pop in, one by one then in bursts: "easy" · 2 a pulsing empty marker on the cat outline: we want new points there, we only have examples · 3 a big arrow from noise to data with a question mark: the map we need.</p>
+    <p><b>Exact / source:</b> exact toy: 400 samples of N(0, I) (the same ones as on the next slide) and the 500 data samples of the previous slide, at the same place. The marker sits on a part of the outline where no sample happens to fall.</p>
+  </aside>
+</section>
+
+<!-- ===== 13-transport ===== -->
+<section class="slide s13" data-min="2">
+  <h2>Move one cloud onto the other</h2>
+  <div class="body">
+    <div class="anim" data-anim="s13-transport" style="height:596px"></div>
+    <p class="one-line">A generative model = a map from noise to data</p>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 21:00 → 23:00</b> · 2 min · <span style="opacity:.6">13-transport</span></p>
+    <p><b>Say:</b> Here is the answer to the previous slide's question. Take the noise cloud and move every point, continuously, until the cloud has the shape of the data. Each noise point has its own destination, so new noise gives new points on the same shape: new samples. A generative model is exactly this map from noise to data. The rest of the lecture explains how to learn it.</p>
+    <p><b>Clicks:</b> 1 the 400 noise points travel and land on the cat outline, turning from blue to teal to gold · 2 forty trajectories stay drawn: one path, one destination per noise point · 3 a fresh noise draw travels the same way: different points, same shape.</p>
+    <p><b>Exact / source:</b> exact toy: the trajectories are the exact flow of the cat-outline mixture (the field a perfectly trained flow-matching model would learn), integrated with RK4 (64 steps); the noise is the same as on the previous slide. The faint gold cloud is the 500 data samples of slides 11 and 12.</p>
+  </aside>
+</section>
+
+<!-- ===== 14-density-path ===== -->
+<section class="slide s14" data-min="2.5">
+  <h2>In between: a path of distributions</h2>
+  <div class="body">
+    <div class="anim" data-anim="s14-density" style="height:570px"></div>
+    <div class="eq lg fragment">$$\pn \;\longrightarrow\; \pt \;\longrightarrow\; \pd$$</div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 23:00 → 25:30</b> · 2.5 min · <span style="opacity:.6">14-density-path</span></p>
+    <p><b>Say:</b> We do not jump from noise to data, we move continuously. Freeze all the moving points at a time t and look at where they are: that is a distribution, p_t. At t = 0 it is the noise, at t = 1 it is the data, and in between one bump slowly splits into two. This continuous family is the "flow" in flow matching.</p>
+    <p><b>Clicks:</b> 1 a teal slice p_t sweeps from t = 0 to t = 0.5: one bump starts to split · 2 every slice at once: the heat map of p_t(x) over the whole (t, x) plane, the probability path · 3 replay t = 0 → 1, leaving snapshots at t = 0.25, 0.5, 0.75 · 4 the equation p_0 → p_t → p_1.</p>
+    <p><b>Exact / source:</b> exact 1D toy (FM.mix1.two: two modes at ±1.2, std 0.12; noise N(0, 1)), density of x_t = (1 − t)x_0 + t x_1 in closed form. The slices share one scale, so their areas are comparable (the data peaks are tall because they are narrow). The heat map is normalised per time column so every t is visible.</p>
+  </aside>
+</section>
+
+<!-- ===== 15-velocity-field ===== -->
+<section class="slide s15" data-min="3">
+  <h2>A velocity field tells every point where to go</h2>
+  <div class="body">
+    <div class="anim" data-anim="s15-field" style="height:660px"></div>
+    <div class="eq lg fragment s15-eq">$$\frac{d\xt}{d\ts} = \vv(\xt, \ts)$$</div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 25:30 → 28:30</b> · 3 min · <span style="opacity:.6">15-velocity-field</span></p>
+    <p><b>Say:</b> Think of a weather map of the wind: at every place and every moment there is an arrow, and the wind changes over time. Our points are leaves carried by that wind. If we knew this field v(x, t), generating would be easy: drop a noise point at t = 0 and let the wind carry it until t = 1. Note that v depends on the position and on the time. At t = 0 the point is pure noise, drawn independently of the data, so it knows nothing about its destination: the best single direction is towards the average of all the data. As t grows the point carries more and more information about where it is going, and the arrows turn towards specific parts of the cat: this is what bends the paths.</p>
+    <p><b>Clicks:</b> 1 the whole field at t = 0: the arrows point roughly towards the data · 2 faint lines extend one arrow in four: they all meet at one point, the average of the data (gold ring) · 3 the lines fade and time runs from 0 to 1: the arrows change with t and 200 noise points move with them and land on the cat outline (the field of t = 0.9 stays faintly) · 4 the equation: the velocity of a point is the field evaluated where it is, when it is.</p>
+    <p><b>Exact / source:</b> exact toy: v(x, t) = E[x₁ − x₀ | x_t = x] in closed form for the cat-outline Gaussian mixture; particles integrated with RK4 (80 steps). At t = 0, x_t = x₀ is independent of x₁, so v(x, 0) = E[x₁] − x exactly: every arrow points at the mixture mean (≈ (0, 0.14)), and its true length is the distance to it. Arrow directions are exact, arrow <i>lengths are compressed</i> (so the arrows do not reach the mean, hence the extension lines) (length ∝ tanh |v|) because |v| becomes very large near t = 1 close to the data.</p>
+  </aside>
+</section>
+
+<!-- ===== 16-euler ===== -->
+<section class="slide s16" data-min="2">
+  <h2>Following the arrows, one small step at a time</h2>
+  <div class="body">
+    <div class="anim" data-anim="s16-euler" style="height:660px"></div>
+    <div class="eq s16-eq">$$\xt \leftarrow \xt + \Delta t \cdot \vv(\xt, \ts)$$</div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 28:30 → 30:30</b> · 2 min · <span style="opacity:.6">16-euler</span></p>
+    <p><b>Say:</b> A computer cannot follow a curve continuously: it takes steps. Look at the arrow where you are, walk along it for a time Δt = 1/N, look again. With one step we use only the first arrow and land on the average of the data, as the arrows of the previous slide announced, far from where the point should go. More steps follow the bends better; with 16 steps we are on the exact path. Each step is one evaluation of v, later one forward pass of a big network: the number of steps is the cost of generating. Curved paths need many steps; straight paths would need only one.</p>
+    <p><b>Clicks:</b> 1 N = 1: one long green arrow from each start, all three land on the same point (the mean of the data) · 2 N = 2 · 3 N = 4 · 4 N = 16: on top of the teal curves. The dashed segment is the end-point error; the bars on the right show the mean error for each N.</p>
+    <p><b>Exact / source:</b> exact toy (cat-outline Gaussian mixture, closed-form field). Teal: RK4 with 300 steps; green: Euler with N steps, x ← x + (1/N)·v(x, t). View zoomed on the upper half of the cat. Bars: mean end-point distance over the three points, computed in the browser.</p>
+  </aside>
+</section>
+
+<!-- ===== 20-div-flow-matching ===== -->
+<section class="slide divider" data-section="Flow matching" data-min="0.5">
+  <div class="dv-left">
+    <div class="dv-num">02</div>
+    <div class="dv-title">Flow matching</div>
+    <div class="dv-sub">Learning the velocity from straight lines</div>
+    <ol class="course-map" data-auto></ol>
+  </div>
+  <div class="dv-right">
+    <div class="brackets"><div class="anim" data-anim="sdv-picto" data-opts='{"kind":"lines"}' data-autoplay style="width:600px;height:600px"></div></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 30:30 → 31:00</b> · 0.5 min · <span style="opacity:.6">20-div-flow-matching</span></p>
+    <p><b>Say:</b> We know what we want: a velocity field. Now, how do we learn it when all we have are samples? Answer: draw straight lines between noise and data, and let the network learn the average arrow.</p>
+    <p><b>Clicks:</b> none (the pictogram loops by itself).</p>
+    <p><b>Exact / source:</b> 1D toy of slides 24–25 (two-mode mixture): six straight lines through one point (t = 0.45, x = 0.3), their slopes x₁ − x₀ (small arrows, illustrative choice of pairs) and the exact average velocity at that point (bold arrow, FM.vel1).</p>
+  </aside>
+</section>
+
+<!-- ===== 21-only-samples ===== -->
+<section class="slide s21" data-min="1.5">
+  <h2>We do not know the field, only samples</h2>
+  <div class="body">
+    <div class="anim" data-anim="s21-only-samples" style="height:588px"></div>
+    <div class="s21-line" data-st="0">
+      <p class="one-line s21-l0">What we have: noise samples, data samples. Nothing else.</p>
+      <div class="eq sm s21-l1">$$\xt = a(\ts)\,\xn + b(\ts)\,\xd$$</div>
+      <div class="eq sm s21-l2">$$\xt = (1-\ts)\,\xn + \ts\,\xd$$</div>
+    </div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 31:00 → 32:30</b> · 1.5 min · <span style="opacity:.6">21-only-samples</span></p>
+    <p><b>Say:</b> In section 1 we assumed we knew the velocity field. We do not: it is exactly what we want to learn. All we have is a pile of noise samples (free) and a pile of data samples (our dataset). The idea: build a path from a noise point to a data point, an <i>interpolant</i> x_t = a(t)·x₀ + b(t)·x₁ that starts at the noise (a(0) = 1, b(0) = 0) and ends at the data (a(1) = 0, b(1) = 1). Any such path works in principle; we take the simplest one, the straight line a = 1 − t, b = t: the linear interpolant, used for the rest of the lecture.</p>
+    <p><b>Clicks:</b> 1 the unknown field dissolves: only the two clouds remain · 2 one noise point and one data point light up; three different interpolants join them, a teal point x_t travels along each; the general formula · 3 the simplest choice: the straight line, the other paths fade, the coefficients become 1 − t and t.</p>
+    <p><b>Exact / source:</b> exact toy: 400 samples of N(0, I) and 500 samples of the cat-outline mixture, overlaid (both centred at the origin); the blurred grey arrows are the true field at t = 0.5, deliberately unreadable. The three faint paths are exact: (a, b) = (cos πt/2, sin πt/2), ((1 − t)², t²), ((1 − t)³, t³). The pair is the one of the next slide. General interpolants: stochastic interpolants (Albergo &amp; Vanden-Eijnden 2023, arXiv:2209.15571); diffusion models correspond to curved choices of a and b (e.g. the cosine-like ones). Flow matching and rectified flow use the linear one (Lipman et al. 2023, arXiv:2210.02747; Liu et al. 2023, arXiv:2209.03003).</p>
+  </aside>
+</section>
+
+<!-- ===== 22-straight-line ===== -->
+<section class="slide s22" data-min="2.5">
+  <h2>Pick a noise point, a data point, draw a line</h2>
+  <div class="body">
+    <div class="anim" data-anim="s22-straight-line" style="height:588px"></div>
+    <div class="eq sm fragment">$$\xt = (1-\ts)\,\xn + \ts\,\xd \qquad\qquad \vv = \frac{d\xt}{d\ts} = \xd - \xn$$</div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 32:30 → 35:00</b> · 2.5 min · <span style="opacity:.6">22-straight-line</span></p>
+    <p><b>Say:</b> Take one noise point and one data point, drawn independently: no clever matching. Join them with the straight line x_t = (1 − t)·x₀ + t·x₁: this is the linear interpolant we chose on the previous slide. At t = 0 we are on the noise point, at t = 1 on the data point. Its velocity is the derivative of x_t with respect to t: v = x₁ − x₀. Since t runs over one unit, the true size of v is the whole segment: the distance covered in one unit of time. The small arrow at x_t is one Euler step Δt·v (Δt = 0.3), the same at every t. A training example built for free, without knowing the field.</p>
+    <p><b>Clicks:</b> 1 pick a data point, independently · 2 the line is drawn, x_t slides from t = 0 to 1 and rests at t = 0.4 · 3 v at true scale (green, parallel to the segment, shifted sideways), ‖v‖ = 3.06; the small step Δt·v rides along with x_t (t = 0 → 0.7 → 0.4), unchanged · 4 the two equations.</p>
+    <p><b>Exact / source:</b> exact toy (same samples and same pair as the previous slide: noise sample 382, data sample 275). The big arrow is exactly x₁ − x₀; the small one is exactly 0.3·(x₁ − x₀); ‖v‖ is computed from the pair in plot units. This per-pair path is what the papers call the "conditional" path (Lipman et al. 2023, arXiv:2210.02747; Liu et al. 2023, rectified flow, arXiv:2209.03003).</p>
+  </aside>
+</section>
+
+<!-- ===== 23-line-on-images ===== -->
+<section class="slide s23" data-min="2">
+  <h2>The same line, on images</h2>
+  <div class="body">
+    <div class="anim" data-anim="s23-line-on-images" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 35:00 → 37:00</b> · 2 min · <span style="opacity:.6">23-line-on-images</span></p>
+    <p><b>Say:</b> An image is just a point with 49,152 coordinates here (128 × 128 × 3), so the straight line works exactly the same way. On images it is a plain cross-fade from the noise to the picture. The velocity x₁ − x₀ is itself an image, and it is the same image at every t. During training the network will be shown the in-between frames and must output this green image.</p>
+    <p><b>Clicks:</b> 1 the three in-between frames (t = 0.25, 0.5, 0.75) · 2 the velocity image and the arrow across the row: one velocity for the whole line · 3 a larger frame plays x_t continuously from t = 0 to 1 (the teal dot on the arrow is the current t), then rests at t = 0.6.</p>
+    <p><b>Exact / source:</b> exact pixel arithmetic computed in the browser on the 128 × 128 cat ("Chelsea", CC0) with one fixed Gaussian noise image (pixels in [−1, 1]). The velocity image is shown scaled by 0.35 around mid grey (grey = 0). Adapted from the diffusion deck's straight-line slide, with this deck's direction (t = 0 noise, t = 1 data).</p>
+  </aside>
+</section>
+
+<!-- ===== 24-lines-cross ===== -->
+<section class="slide s24" data-min="2" data-scripts="assets/js/data/24-lines-cross-shared.js">
+  <h2>Many pairs, many lines: they cross</h2>
+  <div class="body">
+    <div class="anim" data-anim="s24-lines" style="height:576px"></div>
+    <div style="height:76px;display:flex;align-items:center;justify-content:center">
+      <p class="one-line" style="margin:0">Same place, same time, different directions</p>
+    </div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 37:00 → 39:00</b> · 2 min · <span style="opacity:.6">24-lines-cross</span></p>
+    <p><b>Say:</b> Training does exactly what the last slide did, but for many pairs at once: random noise, random data, a straight line between them. Draw enough lines and they cross. Look at one point: several lines go through it, some heading up to the top mode, some down to the bottom one. A velocity field gives one arrow per place and time, so it cannot follow all of them. Which arrow should the network output?</p>
+    <p><b>Clicks:</b> 1 three random pairs, drawn as straight lines · 2 sixty pairs: a web of crossing lines · 3 one point (t = 0.45, x = 0.35): the nine lines passing through it are highlighted, their slopes x₁ − x₀ shown as a fan of green arrows; the other lines fade.</p>
+    <p><b>Exact / source:</b> exact 1D toy (FM.mix1.two: modes at ±1.2, std 0.12; noise N(0, 1)); 60 independent random pairs, seeded. Each green arrow has horizontal extent Δt and vertical extent (x₁ − x₀)·Δt. Picture after Scott Hawley's blog post "Flow With What You Know".</p>
+  </aside>
+</section>
+
+<!-- ===== 25-average ===== -->
+<section class="slide s25" data-min="3" data-scripts="assets/js/data/24-lines-cross-shared.js">
+  <h2>The network learns the average arrow</h2>
+  <div class="body">
+    <div class="anim" data-anim="s25-average" style="height:576px"></div>
+    <div style="height:76px;display:flex;align-items:center;justify-content:center">
+      <div class="eq fragment" style="margin:0">$$\vv^{*}(x, \ts) = \mathbb{E}\big[\,\xd - \xn \;\big|\; \xt = x\,\big]$$</div>
+    </div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 39:00 → 42:00</b> · 3 min · <span style="opacity:.6">25-average</span></p>
+    <p><b>Say:</b> The network sees the point (x_t, t) and is asked, with a squared error, to output x₁ − x₀; but many different pairs pass through that point. With a squared error, the best single answer to a random target is its mean. So the network does not learn any one line: it learns the average arrow, at every place and time. That average field is a real velocity field, it moves the noise onto the data, and its trajectories never cross. They are curved, even though every training line is straight: that is why sampling takes several steps.</p>
+    <p><b>Clicks:</b> 1 the fan collapses onto one thick green arrow, their average · 2 the same average at every (t, x): a field of green ticks spreads from the point, the lines fade · 3 following the field from 15 noise points: smooth curves, never crossing, the top half lands on the top mode, the bottom half on the bottom mode · 4 the formula: the average of x₁ − x₀ over all pairs that pass through x at time t.</p>
+    <p><b>Exact / source:</b> exact 1D toy, same pairs as the previous slide. The average arrow is drawn at the exact v(0.35, 0.45) = 0.566 (closed form, FM.vel1); the mean of the 9 highlighted slopes is 0.573, and a Monte-Carlo average over 400,000 pairs gives 0.567. Field ticks: FM.vel1; trajectories: RK4 on that field (FM.traj1). Lipman et al. 2023 (arXiv:2210.02747); Liu et al. 2023, rectified flow (arXiv:2209.03003); Albergo &amp; Vanden-Eijnden 2023 (arXiv:2209.15571). Picture after Scott Hawley's blog post "Flow With What You Know".</p>
+  </aside>
+</section>
+
+<!-- ===== 26-loss ===== -->
+<section class="slide s26" data-min="2">
+  <h2>The whole method is one loss</h2>
+  <div class="body">
+    <div class="eq lg" style="margin:0">$$\mathcal{L}(\M{\theta}) \;=\; \F{\underset{\text{random } \T{t},\ \Nz{\text{noise}},\ \D{\text{data}}}{\mathbb{E}_{\ts,\,\xn,\,\xd}}}\;\big\|\; \F{\underset{\text{network's arrow}}{\vth(\xt, \ts)}} \;\F{-\; \underset{\text{line's slope}}{(\xd - \xn)}} \;\big\|^2$$</div>
+    <div class="anim" data-anim="s26-loss" style="height:400px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 42:00 → 44:00</b> · 2 min · <span style="opacity:.6">26-loss</span></p>
+    <p><b>Say:</b> That is the whole method: pick a time, a noise, a data point; put x_t on their line; ask the network for an arrow at (x_t, t); penalise the squared gap to the slope x₁ − x₀. No adversary, no likelihood, no simulation of the trajectory during training. It is plain regression: input (x_t, t), label x₁ − x₀. And because many pairs pass through the same point, the minimiser is the average arrow of the previous slide.</p>
+    <p><b>Clicks:</b> 1 the expectation: random t in [0, 1], random noise, random data · 2 the network's arrow v_θ(x_t, t) · 3 the target: the slope of the line, x₁ − x₀ · 4 the picture: the other lines through the same point appear, and the dashed arrow turns onto their average; the gap shrinks but not to zero, because no single arrow fits every line.</p>
+    <p><b>Exact / source:</b> same exact 1D toy and pairs as the two previous slides; the red gap is (v_θ − (x₁ − x₀))·Δt, the quantity the loss squares. The starting dashed arrow is an arbitrary untrained guess; its final position is the exact average v(x_t, t) (FM.vel1). Loss of Lipman et al. 2023 (arXiv:2210.02747), equivalently rectified flow, Liu et al. 2023 (arXiv:2209.03003).</p>
+  </aside>
+</section>
+
+<!-- ===== 27-train-loop ===== -->
+<section class="slide s27" data-min="3">
+  <h2>One training step</h2>
+  <div class="body">
+    <div class="anim" data-anim="s27-train-loop" style="height:570px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 44:00 → 47:00</b> · 3 min · <span style="opacity:.6">27-train-loop</span></p>
+    <p><b>Say:</b> Here is one training step on real objects. Take an image, draw a noise image of the same size, draw a random time t, and mix them: that is a point on the straight line. The network sees only that mix and t, and outputs an image-shaped velocity. We compare it with the slope of the line, x₁ − x₀, and take one gradient step. One step uses one image, one noise and one t; a batch does the same thing in parallel with a different t for each image.</p>
+    <p><b>Clicks:</b> 1 fresh Gaussian noise x₀ · 2 a random t (it lands on 0.37) · 3 the mix x_t = 0.63·x₀ + 0.37·x₁ · 4 the network v_θ(x_t, t) outputs a velocity (dashed: predicted) · 5 the target x₁ − x₀, the squared error, and the gradient step on θ.</p>
+    <p><b>Exact / source:</b> x_t and the target are exact pixel arithmetic in the browser on the 128 × 128 cat ("Chelsea", CC0), pixels in [−1, 1], one fixed noise image, t = 0.37; velocity images are shown ×0.35 around mid grey. The prediction is illustrative: the exact target plus a small smooth error, as a partly trained network might give; the loss value is computed on it. In practice t is often not uniform: SD3 samples it from a logit-normal (Esser et al. 2024, arXiv:2403.03206).</p>
+  </aside>
+</section>
+
+<!-- ===== 28-code ===== -->
+<section class="slide s28" data-min="1.5">
+  <h2>Training in eight lines</h2>
+  <div class="body">
+    <div class="cw">
+<pre class="code"><code class="language-python">x1 = next(data)                    # a batch of images
+x0 = torch.randn_like(x1)          # noise
+t  = torch.rand(len(x1), 1, 1, 1)  # one time per image
+
+xt = (1 - t) * x0 + t * x1         # point on the line
+v  = model(xt, t.flatten())        # predicted velocity
+
+loss = ((v - (x1 - x0)) ** 2).mean()
+loss.backward(); opt.step(); opt.zero_grad()</code></pre>
+      <div class="veil top"></div><div class="bar"></div><div class="veil bot"></div>
+    </div>
+    <div class="fragment fade f1"></div><div class="fragment fade f2"></div><div class="fragment fade f3"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 47:00 → 48:30</b> · 1.5 min · <span style="opacity:.6">28-code</span></p>
+    <p><b>Say:</b> This is the whole training loop, in PyTorch. Three lines draw the random ingredients: a batch of images, the same amount of noise, one time per image. Two lines build the point on the line and ask the network for its arrow. The last two lines are a mean squared error and a gradient step. Up to conditioning (a class or a prompt as an extra input) and a weighting of t, this is how SD3- and FLUX-style models are trained.</p>
+    <p><b>Clicks:</b> 1 the three sampling lines: data, noise, time · 2 the mix x_t and the prediction v_θ(x_t, t) · 3 the loss against x₁ − x₀ and the optimiser step.</p>
+    <p><b>Exact / source:</b> runnable PyTorch, same convention as the slides (t = 0 noise, t = 1 data; Lipman et al. 2023, arXiv:2210.02747). Shapes assume image batches (B, C, H, W); t has shape (B, 1, 1, 1) so it broadcasts over pixels. SD3 and FLUX write the opposite direction (t = 1 noise) and sample t from a logit-normal (Esser et al. 2024, arXiv:2403.03206).</p>
+  </aside>
+</section>
+
+<!-- ===== 29-quiz-one-step ===== -->
+<section class="slide ex s29" data-min="1.5">
+  <h2>Quiz: one giant step</h2>
+  <div class="body">
+    <div class="anim" data-anim="s29-quiz" style="height:380px"></div>
+    <div class="qrow">
+      <div class="qcard"><b>A.</b> a sharp cat</div>
+      <div class="qcard"><b>B.</b> pure noise</div>
+      <div class="qcard right"><b>C.</b> a blurry average of cats</div>
+    </div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 48:30 → 50:00</b> · 1.5 min · <span style="opacity:.6">29-quiz-one-step</span></p>
+    <p><b>Say:</b> Suppose we sample with a single Euler step: start from pure noise and jump straight to t = 1 with the network's arrow at t = 0. What comes out? Let the room vote. At t = 0 the input is pure noise, so it says nothing about which cat to make: the best arrow is the average one, E[x₁] − x₀. One step lands on the mean of the data, a brown blur: exactly the average arrow of slide 25.</p>
+    <p><b>Clicks:</b> 1 the point jumps in one step and the real one-step output appears; answer C is marked.</p>
+    <p><b>Exact / source:</b> the image is a real run, 2026-11-20, SiT-XL/2 (flow matching, 256 × 256), class 281 "tabby cat", guidance 4, one Euler step. The model actually starts from noise in its latent space (section 4); the pixel noise on the left only stands for x₀. With guidance the mean is the mean of the cat class, hence the brown tone.</p>
+  </aside>
+</section>
+
+<!-- ===== 2a-sampling ===== -->
+<section class="slide s2a" data-min="2.5">
+  <h2>Sampling: start from noise, follow the arrows</h2>
+  <div class="body">
+    <div class="anim" data-anim="s2a-sampling" style="height:600px"></div>
+    <p class="one-line" style="margin:0">\( \xt \leftarrow \xt + \Delta t \cdot \vth(\xt, \ts) \), &nbsp;N times, from t = 0 to t = 1</p>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 50:00 → 52:30</b> · 2.5 min · <span style="opacity:.6">2a-sampling</span></p>
+    <p><b>Say:</b> To generate, draw noise and follow the learned arrows from t = 0 to t = 1 with Euler steps: N steps of size 1/N, one network call each. With one step everything lands on the average, as in the quiz. With a few steps the shape appears, and with enough steps the samples are sharp. The number of steps is the price of generation: that is why straighter paths, which need fewer steps, are such an active topic.</p>
+    <p><b>Clicks:</b> starts at N = 1 (all points on the mean; the real image is a blur) · 1 N = 2 · 2 N = 4 · 3 N = 8 · 4 N = 32. Each click replays the flight: the points move in N visible jumps; 14 of them keep their trail.</p>
+    <p><b>Exact / source:</b> the toy uses the exact velocity field of the cat-outline mixture (FM.vel), Euler from t = 0 to 1; 300 seeded noise points (points beyond ±2.3 dropped so every path stays in the frame); faint gold = data samples. Real images: run 2026-11-20, SiT-XL/2 (flow matching, 256 × 256), class 281 "tabby cat", guidance 4, Euler with N steps, same initial noise for every N.</p>
+  </aside>
+</section>
+
+<!-- ===== 30-div-dit ===== -->
+<section class="slide divider" data-section="The network" data-min="0.5">
+  <div class="dv-left">
+    <div class="dv-num">03</div>
+    <div class="dv-title">The network</div>
+    <div class="dv-sub">A Diffusion Transformer predicts the velocity</div>
+    <ol class="course-map" data-auto></ol>
+  </div>
+  <div class="dv-right">
+    <div class="brackets"><div class="anim" data-anim="sdv-picto" data-opts='{"kind":"tokens"}' data-autoplay style="width:600px;height:600px"></div></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 52:30 → 53:00</b> · 0.5 min · <span style="opacity:.6">30-div-dit</span></p>
+    <p><b>Say:</b> We have a loss; now, which network computes v_θ(x_t, t, c)? Today's answer is a Transformer: the image is cut into patches, the patches become tokens, and the blocks predict the velocity.</p>
+    <p><b>Clicks:</b> none (the pictogram loops by itself).</p>
+    <p><b>Exact / source:</b> the image is the cat (CC0) mixed exactly with Gaussian noise at t = 0.7, cut into 4 × 4 patches (the real model uses 2 × 2 patches of a 32 × 32 latent: 256 tokens). The orange block stands for the Transformer.</p>
+  </aside>
+</section>
+
+<!-- ===== 31-contract ===== -->
+<section class="slide s31" data-min="1.5">
+  <h2>What the network must do</h2>
+  <div class="body">
+    <div class="anim" data-anim="s31-contract" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 53:00 → 54:30</b> · 1.5 min · <span style="opacity:.6">31-contract</span></p>
+    <p><b>Say:</b> Before choosing an architecture, look at the job. The network receives a noisy image x_t, the time t and a condition c (here a prompt), and must return a velocity: one arrow per pixel, so an output with exactly the shape of its input. Any network with this signature can be trained with the flow-matching loss.</p>
+    <p><b>Clicks:</b> 1 the time t = 0.4 enters the box · 2 the prompt "a tabby cat" enters · 3 the bracket: same shape in and out; the label flips from U-Net (2020) to Transformer (today). Convolutional U-Nets were the first choice (DDPM, Stable Diffusion 1 and 2); since 2023, Transformers (DiT) dominate: they scale better and treat every modality as a sequence of tokens. The rest of the section opens this box.</p>
+    <p><b>Exact / source:</b> x_t = 0.6·x₀ + 0.4·x₁ computed in the browser on the 128 × 128 cat (CC0) with the same noise as slide 23. The output shown is the exact target x₁ − x₀ (×0.35, grey = 0) standing in for the prediction of a well-trained network (dashed frame = predicted). DiT: Peebles &amp; Xie 2023, arXiv:2212.09748.</p>
+  </aside>
+</section>
+
+<!-- ===== 32-patchify ===== -->
+<section class="slide s32" data-min="2.5">
+  <h2>An image becomes a sequence of tokens</h2>
+  <div class="body">
+    <div class="anim" data-anim="s32-patchify" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 54:30 → 57:00</b> · 2.5 min · <span style="opacity:.6">32-patchify</span></p>
+    <p><b>Say:</b> A Transformer reads sequences, so we turn the noisy image into one, exactly as in a Vision Transformer. Cut x_t into square patches, line them up, flatten each patch and multiply it by one learned matrix: each patch becomes a token vector. Then add a position code, otherwise the Transformer would not know where each patch was in the image.</p>
+    <p><b>Clicks:</b> 1 the 16 patches fly into a row, in reading order · 2 each patch becomes a token (a column of numbers) through the same linear layer · 3 positions 1 to 16 are added: the token values shift slightly · 4 the real model: SiT-XL/2 works on a 32 × 32 × 4 input (the "latent", explained in section 4), patch size 2, so 16 × 16 = 256 tokens of width 1152.</p>
+    <p><b>Exact / source:</b> the patches are real crops of x_t = 0.6·x₀ + 0.4·x₁ computed in the browser (cat CC0, same noise as slide 23). The token values are an actual linear map of the patch pixels, but with fixed random weights (a trained model has learned weights) and only 6 numbers shown per token; the position code is a sinusoidal code. Numbers: DiT-XL/2 / SiT-XL/2 configuration (Peebles &amp; Xie 2023, arXiv:2212.09748; Ma et al. 2024, arXiv:2401.08740). Patch embedding as in ViT (Dosovitskiy et al. 2021, arXiv:2010.11929).</p>
+  </aside>
+</section>
+
+<!-- ===== 33-block ===== -->
+<section class="slide s33" data-min="2">
+  <h2>Transformer blocks mix the tokens</h2>
+  <div class="body">
+    <div class="anim" data-anim="s33-block" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 57:00 → 59:00</b> · 2 min · <span style="opacity:.6">33-block</span></p>
+    <p><b>Say:</b> Nothing new here: this is the Transformer block from the Transformer lecture. Self-attention lets every token look at all the others and pull in what it needs; then an MLP transforms each token on its own. A patch of fur can only be denoised well if the network knows where the ears and the eyes are: attention gives every patch that global view.</p>
+    <p><b>Clicks:</b> 1 the token of the cat's eye gathers from all the others (thicker line = larger attention weight, e.g. the other eye), then every token does the same · 2 the MLP: one small network applied to each token separately (same weights for all) · 3 the block is stacked: SiT-XL/2 has 28 such blocks; the tokens keep their number and width and come out the top.</p>
+    <p><b>Exact / source:</b> the eight tokens come from real patches of x_t (two middle rows of the 4 × 4 grid of slide 32). The attention weights and the token values after attention and MLP are illustrative (random weights, not a trained model). Block = multi-head self-attention + MLP with layer norms and residuals; DiT-XL/2 and SiT-XL/2: 28 blocks, 16 heads, width 1152 (Peebles &amp; Xie 2023, arXiv:2212.09748; Ma et al. 2024, arXiv:2401.08740).</p>
+  </aside>
+</section>
+
+<!-- ===== 34-time ===== -->
+<section class="slide s34" data-min="2.5">
+  <h2>Telling the network what time it is</h2>
+  <div class="body">
+    <div class="anim" data-anim="s34-time" style="height:640px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 59:00 → 61:30</b> · 2.5 min · <span style="opacity:.6">34-time</span></p>
+    <p><b>Say:</b> One network serves every t, so t must be one of its inputs. Near t = 0 the input is almost pure noise and the job is to decide the layout; near t = 1 it is almost clean and the job is to fix details. The number t is first spread over sines and cosines of several frequencies, a small MLP turns that into a time vector, and in every block this vector rescales and shifts the tokens. The same mechanism carries a class label: next slide.</p>
+    <p><b>Clicks:</b> 1 t moves from 0.12 to 0.93: the dots slide along the waves and the code changes smoothly (close times, close codes; slow waves give the coarse position, fast waves the fine one) · 2 the code goes through a small MLP: a time vector · 3 the vector enters every block as a scale and a shift of the normalised tokens: adaptive layer norm (adaLN, adaLN-Zero in DiT).</p>
+    <p><b>Exact / source:</b> the sine and cosine features are computed exactly from t (4 frequencies shown, 0.25 to 16 cycles over [0, 1]; real models use many more, same formula as Transformer positional encodings). The x_t thumbnail is exact pixel arithmetic on the cat. The MLP output and the bars in the blocks are illustrative. adaLN-Zero: Peebles &amp; Xie 2023, DiT (arXiv:2212.09748).</p>
+  </aside>
+</section>
+
+<!-- ===== 34b-class ===== -->
+<section class="slide s34b" data-min="1.5">
+  <h2>Telling it what to draw: a class label</h2>
+  <div class="body">
+    <div class="anim" data-anim="s34b-class" style="height:640px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 61:30 → 63:00</b> · 1.5 min · <span style="opacity:.6">34b-class</span></p>
+    <p><b>Say:</b> The simplest thing to tell the network is a class label, and it needs no new mechanism. The label picks one row of a learned table, one vector per class; that class vector is simply added to the time vector, and the sum drives the same scale and shift in every block. Same starting noise, different label: a different image. A class is one of 1,000 choices; a prompt is open-ended, and that is next.</p>
+    <p><b>Clicks:</b> 1 the label "tabby cat" (class 281 of 1,000) selects its row in the embedding table; the row slides out as the class vector · 2 class vector + time vector at the "+" node; the sum enters every block as scale and shift (the bars change) · 3 real samples: one starting noise, six labels, six different images.</p>
+    <p><b>Exact / source:</b> DiT (Peebles &amp; Xie 2023, arXiv:2212.09748, sec. 3.2, adaLN): the scale and shift are regressed "from the sum of the embedding vectors of t and c"; adaLN-Zero adds a gate. Our SiT-XL/2 code (lab/sit_fm.py) does exactly this: c = t_embedder(t) + y_embedder(y), with y_embedder = nn.Embedding(1000 + 1, 1152); the extra row 1000 is the learned "no class" (null) embedding, used when the label is dropped during training and for guidance (later slide). Class-conditional DiT and SiT on ImageNet work this way. Table values, vectors and bars are illustrative (58 of the 1,001 rows drawn). The images are real: run 2026-11-21, SiT-XL/2, all from noise seed 0 (the noise on the left is that seed decoded by the VAE), w = 4, 32 Euler steps; classes 281, 88, 980, 417, 279, 947.</p>
+  </aside>
+</section>
+
+<!-- ===== 36-dit-full ===== -->
+<section class="slide s36" data-min="2">
+  <h2>The whole Diffusion Transformer</h2>
+  <div class="body">
+    <div class="anim" data-anim="s36-dit" style="height:680px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 63:00 → 65:00</b> · 2 min · <span style="opacity:.6">36-dit-full</span></p>
+    <p><b>Say:</b> Here is the whole network in one picture. Cut x_t into patches, one token per patch; send the tokens through the stack of Transformer blocks, steered by the time t and the condition c; a linear layer turns each token back into a patch, now a patch of velocity; put the patches back in place. Out comes a velocity with exactly the shape of the input, as the contract of the section required.</p>
+    <p><b>Clicks:</b> 1 the stack of blocks; t and c enter (the time vector of the previous slide; the condition c here is a class, text comes on the next slide); the tokens go through · 2 the linear head: each token becomes a velocity patch · 3 un-patchify: the patches reassemble into v_θ (dashed frame = predicted), the mirror of the patchify slide · 4 the real sizes of SiT-XL/2.</p>
+    <p><b>Exact / source:</b> SiT-XL/2 uses the DiT-XL/2 backbone: input a 32 × 32 × 4 latent (section 4), patch 2 → 16 × 16 = 256 tokens, width 1152, 28 blocks, 16 heads, 675M parameters (Peebles &amp; Xie 2023, arXiv:2212.09748). SiT is the same network trained with the flow-matching / interpolant objective instead of the DDPM one, and with the same backbone it reaches a better FID (Ma et al. 2024, arXiv:2401.08740). The picture uses the 128 px cat with a 4 × 4 grid (16 tokens) for readability; x_t is exact pixel arithmetic at t = 0.5, and the output shows the exact x₁ − x₀ as an ideal prediction (illustrative). Modern text-to-image models are this, bigger.</p>
+  </aside>
+</section>
+
+<!-- ===== 35-text ===== -->
+<section class="slide s35" data-min="1.5">
+  <h2>Telling the network what to draw</h2>
+  <div class="body">
+    <div class="anim" data-anim="s35-text" style="height:640px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 65:00 → 66:30</b> · 1.5 min · <span style="opacity:.6">35-text</span></p>
+    <p><b>Say:</b> A class label was one vector added to the time vector; a prompt is a whole sequence of words, so it needs more. The prompt is turned into text tokens by a text encoder that was trained elsewhere and stays frozen. The DiT then reads these text tokens through attention, the mechanism it already uses between image tokens: in cross-attention the text stays outside the block and only the image tokens read it. How exactly does a patch read the prompt? Next slide.</p>
+    <p><b>Clicks:</b> 1 the words go through the text encoder and become text tokens (magenta) · 2 cross-attention: the text stays outside the block, each image token reads the text tokens (shown for one patch; thicker = more weight).</p>
+    <p><b>Exact / source:</b> the image tokens are real crops of the noisy cat (t = 0.5, exact pixel arithmetic); the arc widths are illustrative. Cross-attention conditioning: Rombach et al. 2022, latent diffusion (arXiv:2112.10752), used by Stable Diffusion 1–2 and PixArt-α. Text encoders are pretrained and frozen (CLIP, T5, or an LLM). Class-conditional models (DiT, SiT on ImageNet) just add a class embedding to the time vector (class slide, and the condition c on the DiT slide).</p>
+  </aside>
+</section>
+
+<!-- ===== 35b-cross-attention ===== -->
+<section class="slide s35b" data-min="2">
+  <h2>Cross-attention: the image asks, the text answers</h2>
+  <div class="body">
+    <div class="anim" data-anim="s35b-xattn" style="height:680px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 66:30 → 68:30</b> · 2 min · <span style="opacity:.6">35b-cross-attention</span></p>
+    <p><b>Say:</b> Here is what happens inside the cross-attention of the previous slide. Each image token asks a question: a query. Each text token offers a key, to be matched, and a value, the content it hands over. Every query is compared with every key; one softmax per row gives how much each patch listens to each word, and the patch adds that mix of values to itself. The text never changes. In cross-attention only the image asks; modern models (SD3, FLUX) also let the text ask, with one joint attention over [text | image]: that is lecture 2.</p>
+    <p><b>Clicks:</b> 1 every image token goes through W<sub>Q</sub> and becomes a query (teal) · 2 every text token goes through W<sub>K</sub> and W<sub>V</sub> and gives a key (outlined, below) and a value (filled, above) · 3 the attention matrix fills row by row, one row per image token, one column per word; the framed row is the eye patch, which puts .67 of its weight on “cat” · 4 that row times the values is added to the patch (the dots); all image tokens change, the text tokens do not</p>
+    <p><b>Exact / source:</b> token vectors and projection matrices are illustrative (seeded, 4-d); the arithmetic is exact: Q, K, V, the scores Q·Kᵀ/√d, the row-wise softmax, and the weighted sum of V are all computed in the browser, and the shades and printed numbers are these weights. The crops are the noisy cat of the previous slide (t = 0.5). Cross-attention conditioning (queries from the image features, keys and values from the text encoder output): Rombach et al. 2022, latent diffusion, arXiv:2112.10752, Section 3.3. Attention itself: Vaswani et al. 2017, arXiv:1706.03762.</p>
+  </aside>
+</section>
+
+<!-- ===== 37-guidance ===== -->
+<section class="slide s37" data-min="2.5">
+  <h2>Guidance: push harder towards the prompt</h2>
+  <div class="body">
+    <div class="anim" data-anim="s37-guidance" style="height:600px"></div>
+    <div class="eq sm">$$\vv = \vv_{\Nul} + \ww\,\big(\vv_{\cc} - \vv_{\Nul}\big)$$</div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 68:30 → 71:00</b> · 2.5 min · <span style="opacity:.6">37-guidance</span></p>
+    <p><b>Say:</b> Run the network twice at every step: once with the prompt, once without it. The difference between the two arrows is what the prompt adds; guidance multiplies it by w and goes further in that direction. With w = 1 we get the plain conditional model; with w = 3 samples leave the overlap between classes and crowd into the core of the class. On the real model, larger w gives a crisper, more typical cat, less variety, and at w = 7 over-saturated colours.</p>
+    <p><b>Clicks:</b> 1 the guided arrow: w grows from 1 to 3 along the dashed line through the two tips · 2 300 noise points follow the field with w = 1 (plain conditional) · 3 the same noise with w = 3: they pile into the top class · 4 the toy moves aside, real SiT-XL/2 samples for w = 1, 1.5, 2.5, 4, 7 (two seeds, same noise per row).</p>
+    <p><b>Exact / source:</b> exact toy: three Gaussian classes (FM.mix.blobs3), class c = top, x_t = (1.4, 0.5) at t = 0.3; arrows drawn at 0.6× the true velocities; particles carried by the exact guided field (RK4). Real images: run 2026-11-21, SiT-XL/2 (Ma et al. 2024, arXiv:2401.08740), class 281 "tabby cat", 32 Euler steps, guidance on all 4 latent channels, seeds 0 and 1. Classifier-free guidance: Ho &amp; Salimans 2022 (arXiv:2207.12598). Training trick: drop the prompt about 10% of the time so one network gives both arrows; cost: two network calls per step. In this deck w = 1 is the conditional model and w = 0 the unconditional one.</p>
+  </aside>
+</section>
+
+<!-- ===== 40-div-latent ===== -->
+<section class="slide divider" data-section="Latent space" data-min="0.5">
+  <div class="dv-left">
+    <div class="dv-num">04</div>
+    <div class="dv-title">Latent space</div>
+    <div class="dv-sub">Compress first, then flow</div>
+    <ol class="course-map" data-auto></ol>
+  </div>
+  <div class="dv-right">
+    <div class="brackets"><div class="anim" data-anim="sdv-picto" data-opts='{"kind":"latent"}' data-autoplay style="width:600px;height:600px"></div></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 71:00 → 71:30</b> · 0.5 min · <span style="opacity:.6">40-div-latent</span></p>
+    <p><b>Say:</b> Last question: why does this scale to megapixel images and to video? Because the flow does not run on pixels: an autoencoder first compresses the image into a small latent, and everything we saw happens there.</p>
+    <p><b>Clicks:</b> none (the pictogram loops by itself).</p>
+    <p><b>Exact / source:</b> the four small images are the real latent channels of the cat (SD VAE used by DiT/SiT, run 2026-11-20): 256 × 256 × 3 numbers become 32 × 32 × 4.</p>
+  </aside>
+</section>
+
+<!-- ===== 41-why-latent ===== -->
+<section class="slide s41" data-min="2">
+  <h2>Pixels are a hard place to work</h2>
+  <div class="body">
+    <div class="anim" data-anim="s41-why-latent" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 71:30 → 73:30</b> · 2 min · <span style="opacity:.6">41-why-latent</span></p>
+    <p><b>Say:</b> A 1024 × 1024 colour image is three million numbers. Cut it into small patches and you get a quarter of a million tokens, and attention compares every pair: tens of billions of pairs per layer. Use big patches instead and the sequence is short, but every token now has to predict 768 numbers, most of them imperceptible detail. So we compress first: an autoencoder divides each side by 8, and the generator works on 4,096 small tokens.</p>
+    <p><b>Clicks:</b> 1 patch-2 grid on the image, tokens counted · 2 the attention square grows (side ∝ tokens, area ∝ pairs) · 3 the image shrinks into its latent (1/8 of the side, to scale): 4,096 tokens, the pair square is now a dot · 4 back to pixels with patch 16: also 4,096 tokens (the big square shrinks to the same dot), but the bars show 768 vs 16 numbers per token.</p>
+    <p><b>Exact / source:</b> all numbers computed: 1024² × 3 = 3,145,728; 1024² / 2² = 512² = 262,144 tokens; pairs = tokens² = 262,144² ≈ 6.9 × 10¹⁰; latent 128² × 4 = 65,536 numbers (48× fewer); 128² / 2² = 64² = 4,096 tokens; 4,096² ≈ 1.7 × 10⁷ pairs, 4,096× fewer; 1024² / 16² = 4,096 tokens with 16·16·3 = 768 numbers each vs 2·2·4 = 16. The cat (256 px, CC0) and its real latent channel stand in for a 1024 px image. Rombach et al. 2022 (arXiv:2112.10752): most bits of an image are imperceptible detail; an autoencoder removes them once (perceptual compression), the generator learns the content. Honest nuance: pixel-space transformers with large patches exist and are an active research topic (2025–26); latent models remain the standard for large systems.</p>
+  </aside>
+</section>
+
+<!-- ===== 42-autoencoder ===== -->
+<section class="slide s42" data-min="3">
+  <h2>An autoencoder compresses the image</h2>
+  <div class="body">
+    <div class="anim" data-anim="s42-autoencoder" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 73:30 → 76:30</b> · 3 min · <span style="opacity:.6">42-autoencoder</span></p>
+    <p><b>Say:</b> An encoder E turns our 256 × 256 cat into a 32 × 32 grid with 4 channels: 48 times fewer numbers. A decoder D turns it back into an image, and the reconstruction is almost identical: only the finest texture is softened. The autoencoder is trained once, separately, then frozen. And look at the channels: you can still see the cat. The latent is a small image, so everything from the previous section (patches, tokens, the DiT) works on it unchanged.</p>
+    <p><b>Clicks:</b> 1 the cat goes into E, the four real latent channels come out · 2 the latent goes into D, the reconstruction comes out next to the original · 3 the numbers: 196,608 → 4,096 (48× fewer), PSNR 27.41 dB · 4 zoom on the latent: still the cat; the DiT cuts it into 2 × 2 patches → 16 × 16 = 256 tokens (the SiT-XL/2 numbers of section 3).</p>
+    <p><b>Exact / source:</b> real run 2026-11-20 with the SD VAE (ft-ema) shipped with facebook/DiT-XL-2-256 (factor 8, 4 channels), latent = posterior mean × 0.18215, on "Chelsea" the cat (CC0). 256 · 256 · 3 = 196,608; 32 · 32 · 4 = 4,096; 196,608 / 4,096 = 48. Channels shown in grey levels, nearest-neighbour upscaled. The autoencoder is trained with a reconstruction loss, a perceptual loss, an adversarial loss and a small KL term (Rombach et al. 2022, arXiv:2112.10752). It sets the ceiling of image quality (fine text, small faces); recent models use 16 or more latent channels.</p>
+  </aside>
+</section>
+
+<!-- ===== 43-fm-in-latent ===== -->
+<section class="slide s43" data-min="3" data-scripts="assets/js/data/43-fm-in-latent-vpred.js">
+  <h2>Flow matching happens in the latent space</h2>
+  <div class="body">
+    <div class="anim" data-anim="s43-fm-in-latent" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 76:30 → 79:30</b> · 3 min · <span style="opacity:.6">43-fm-in-latent</span></p>
+    <p><b>Say:</b> Training: encode each image once with E, then do exactly what section 2 did, but on latents: draw noise z₀, mix, ask the DiT for the velocity, compare with z₁ − z₀. Sampling: start from a noise latent, run the DiT 32 times with Euler steps, and decode once with D at the very end. The encoder never runs at sampling time; the decoder never runs during training of the flow model.</p>
+    <p><b>Clicks:</b> 1 noise z₀ and the mix z_t at t = 0.5 · 2 the DiT predicts v_θ (dashed), compared with the target z₁ − z₀ by the loss · 3 sampling row: noise latent, 32 Euler steps through the same DiT (the latent shown every 4 steps), final z₁ · 4 D decodes z₁ into the image · 5 E is only for training, D only once at the end.</p>
+    <p><b>Exact / source:</b> real runs 2026-11-21 (LAB.md), SiT-XL/2 + SD VAE (ft-ema), 4 latent channels shown as a 2 × 2 grey grid (z clipped to [−3, 3]; velocities to [−4, 4]). Train row: the cat's latent (posterior mean × 0.18215), seed-0 noise, their mix at t = 0.5, the target z₁ − z₀, and the real SiT-XL/2 prediction at that z_t (class "tabby cat", no guidance): smoother than the target, because the network predicts the average velocity (slide 25); relative squared error 0.44. Sample row: class "tabby cat", seed 0, w = 4, 32 Euler steps, decoded once. Latent diffusion: Rombach et al. 2022 (arXiv:2112.10752); with flow matching and a DiT this is the standard recipe of 2024–26 image and video models (SD3: Esser et al. 2024, arXiv:2403.03206). Latents are scaled to roughly unit variance before training (× 0.18215 here).</p>
+  </aside>
+</section>
+
+<!-- ===== 44-real-trajectory ===== -->
+<section class="slide s44" data-min="2">
+  <h2>A real trajectory, decoded at every step</h2>
+  <div class="body">
+    <div class="anim" data-anim="s44-trajectory" style="height:600px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 79:30 → 81:30</b> · 2 min · <span style="opacity:.6">44-real-trajectory</span></p>
+    <p><b>Say:</b> This is what the flow looks like inside a real model. The top row is the latent itself, a 32 × 32 × 4 array, moving from noise to data in 32 Euler steps; we show every fourth step. Decoding each latent shows the image slowly emerging from the noise. The bottom row is the model's guess of the final image at each time: at t = 0 it is a blurry brown average, but by t = 3/8 it is almost the final cat. The layout is decided early, the details last.</p>
+    <p><b>Clicks:</b> 1 each latent is decoded by the VAE decoder D (second row) · 2 the guess x̂₁ = x_t + (1 − t)·v_θ(x_t, t), decoded (dashed orange: predicted) · 3 everything dims except the guess at t = 0, the guess at t = 3/8 and the final image.</p>
+    <p><b>Exact / source:</b> real run 2026-11-21, SiT-XL/2 (Ma et al. 2024, arXiv:2401.08740), class 281 "tabby cat", seed 0, guidance w = 4, 32 Euler steps, same convention as this deck (t = 0 noise). Snapshots at t = k/8. Latents are shown as their 4 channels in grey (channels 0, 1 top, 2, 3 bottom), grey level = clip((z + 3)/6), so extreme values are clipped. Decoder: SD-VAE (ft-ema) as used by DiT/SiT. The guess uses the guided velocity.</p>
+  </aside>
+</section>
+
+<!-- ===== 45-every-modality ===== -->
+<section class="slide s45" data-min="2" data-scripts="assets/js/data/media-peaks.js">
+  <h2>Images, video, sound: the same three boxes</h2>
+  <div class="body">
+    <div class="anim" data-anim="s45-modalities" style="height:600px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 81:30 → 83:30</b> · 2 min · <span style="opacity:.6">45-every-modality</span></p>
+    <p><b>Say:</b> Back to the opening examples. Every one of them is built from the same three boxes: an autoencoder made for that kind of data, a transformer working on latent tokens, and flow matching to train it and sample from it. Only the shape of the latent changes: a 2D grid for an image, a 3D stack for a video (time is compressed too), a 1D sequence for sound. Everything you learned today carries over unchanged.</p>
+    <p><b>Clicks:</b> 1 the video row · 2 the sound row · 3 the transformer and flow-matching columns light up across the three rows. Token counts in the latent drawings are schematic.</p>
+    <p><b>Exact / source:</b> Image, SD3 (Esser et al. 2024, arXiv:2403.03206): autoencoder with spatial downsampling 8 (h = H/8, w = W/8), 16 latent channels chosen over 4 and 8 (§2, §5.2.1, Table 3); 2×2 patches, MM-DiT with joint text-image attention, largest model 8B; trained as a rectified flow. A 1024×1024×3 image → 128×128×16 latent (12× fewer numbers: our arithmetic). The image shown is from PRX (Photoroom), which the card says is trained with flow matching; the figures are SD3's. Video, Wan2.1 report (arXiv:2503.20314): Wan-VAE, 3D causal, 4×8×8 spatio-temporal compression, 16 channels, first frame compressed only spatially (§4.1); DiT with 3D patchify (1, 2, 2) (§4.2.1); 1.3B and 14B; "We leverage the flow matching framework" (§4.2.2). The clip shown is Wan2.2: ⚠ the Wan2.2 README does not say "flow matching" itself; its objective is inferred from the Wan2.1 report (Wan2.2 adds a Mixture-of-Experts over timesteps; TI2V-5B uses a Wan2.2-VAE with 16×16×4 compression). Sound, TangoFlux (arXiv:2412.21037): the Stable Audio Open VAE (arXiv:2407.14358, Table 3) gives 21.5 latent frames per second with 64 channels at 44.1 kHz (≈ 2,050 samples per latent frame: our arithmetic); FluxTransformer blocks (MMDiT + DiT), 515M parameters; "learns a rectified flow trajectory to audio latent representation" (§2). The waveform is the TangoFlux basketball clip of the opening.</p>
+  </aside>
+</section>
+
+<!-- ===== 46-pretrain-captions ===== -->
+<section class="slide s46" data-min="1.5" data-section="Training in practice">
+  <h2>Pre-training: images are only as good as their captions</h2>
+  <div class="body">
+    <div class="anim" data-anim="s46-captions" style="height:680px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 83:30 → 85:00</b> · 1.5 min · <span style="opacity:.6">46-pretrain-captions</span></p>
+    <p><b>Say:</b> How are the real models trained? In three stages, and the first is pre-training: the flow-matching loss you know, on hundreds of millions to billions of (image, caption) pairs, with the caption as the condition c. Web captions (alt-text) are short, often off-topic, sometimes ads, so the model never learns what the words mean. The fix is to rewrite every caption with a vision-language model that describes what is really in the image; prompt following comes largely from caption quality.</p>
+    <p><b>Clicks:</b> 1 the captioner rewrites the web caption (the long caption types in) · 2 image and caption enter the training step of the earlier slide as x₁ and c · 3 the numbers from two papers.</p>
+    <p><b>Exact / source:</b> both captions on the slide are written by us (illustrative); the image is the deck's cat photo. DALL·E 3 (Betker et al. 2023, "Improving Image Generation with Better Captions", https://cdn.openai.com/papers/dall-e-3.pdf): a bespoke captioner, trained to write long descriptive captions; "a mixture of 95% synthetic captions and 5% ground truth captions"; training on them "reliably improves prompt following ability"; alt-text often contains ads or memes. SD3 (Esser et al. 2024, arXiv:2403.03206, §5.2.2, https://arxiv.org/pdf/2403.03206): captions by CogVLM, "a ratio of 50 % original and 50 % synthetic captions" (keeping originals avoids forgetting concepts the captioner does not know); GenEval 43.27 → 49.78. PixArt-α (Chen et al. 2023, arXiv:2310.00426, https://arxiv.org/pdf/2310.00426): LLaVA re-captions LAION and SAM images ("Describe this image and its style in a very detailed manner"), about 20–29 nouns per image versus 6.4 for raw LAION. Scale in the tracker: Emu was pre-trained on 1.1 billion image-text pairs (Dai et al. 2023, arXiv:2309.15807, https://arxiv.org/pdf/2309.15807).</p>
+  </aside>
+</section>
+
+<!-- ===== 47-sft-aesthetic ===== -->
+<section class="slide s47" data-min="1.5">
+  <h2>Fine-tuning: a small set of beautiful images</h2>
+  <div class="body">
+    <div class="anim" data-anim="s47-quality" style="height:680px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 85:00 → 86:30</b> · 1.5 min · <span style="opacity:.6">47-sft-aesthetic</span></p>
+    <p><b>Say:</b> Pre-training needs volume: every image counts, good or bad, and the model's typical output looks like the average of the web. Stage two is a short supervised fine-tuning on a tiny, hand-picked set of excellent images: well composed, sharp, nicely lit, no text or watermarks. Same loss, different data: the default look moves towards that set, while what the model learned about objects and words is mostly kept. On the right, a toy analogy: one blob plays the role of the beautiful images.</p>
+    <p><b>Clicks:</b> 1 curation: four photos kept (green frames), four rejected (red, with the reason: blurry, text overlay, dark and low-res, blurry); the matching blob of the toy is marked "kept set" · 2 fine-tune on the kept set: the same 300 noise points go back to t = 0 and follow the new field, they land on the kept set · 3 the result reported by Meta's Emu.</p>
+    <p><b>Exact / source:</b> the eight cat photos (assets/img/sft/good_1–4 kept, bad_1–4 rejected) were supplied by the lecturer as illustrations of the curation criteria; they are not from the Emu data set. Exact toy: FM.mix.blobs3 (three Gaussian blobs = "the web"), kept set = blob 0; 300 noise points (seed g47); pre-trained = exact field of the whole mixture FM.vel(mix, x, y, t, null), fine-tuned = exact field of blob 0 only FM.vel(mix, x, y, t, 0), RK4 60 steps. In a real model the fine-tuned field is not exactly the subset's field (short training, knowledge retained): the toy only shows where the samples move. Emu (Dai et al. 2023, "Emu: Enhancing Image Generation Models Using Photogenic Needles in a Haystack", arXiv:2309.15807, https://arxiv.org/pdf/2309.15807): latent diffusion model pre-trained on 1.1 billion image-text pairs; "quality-tuning" on 2,000 images selected from billions (automatic filters down to ~200K, then generalist annotators to 20K, then specialists to 2,000), judged on composition, lighting, colour and contrast, subject and background; the quality-tuned model is preferred 82.9% of the time for visual appeal over the pre-trained-only model (PartiPrompts); "with even just 100 fine-tuning images" the model is already guided towards visually pleasing images; knowledge from pre-training is mostly retained. PixArt-α (arXiv:2310.00426) similarly ends with a stage on ~14M high-aesthetic images (JourneyDB + internal).</p>
+  </aside>
+</section>
+
+<!-- ===== 48-preference-rl ===== -->
+<section class="slide s48" data-min="2">
+  <h2>Alignment: bend the paths toward what people prefer</h2>
+  <div class="body">
+    <div class="anim" data-anim="s48-reward" style="height:680px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 86:30 → 88:30</b> · 2 min · <span style="opacity:.6">48-preference-rl</span></p>
+    <p><b>Say:</b> The flow-matching loss only asks the model to reproduce the data; what people like is not in it. So we let the model make two images from the same noise: we add a little randomness in the middle of the path and the second render comes out different. A judge says which one is better, and training bends the model's paths so that, next time, this noise lands on the winner. Repeat over millions of prompts: that is reinforcement learning from preferences, the third stage of every chatbot too (pre-training, SFT, RLHF).</p>
+    <p><b>Clicks:</b> 0 one noise, the model's path, image A · 1 at t = 0.4 a burst of randomness, a second (violet) path branches off and ends on image B · 2 a judge compares the two: B green "clean paws", A red "tangled front legs", with their real CLIP scores · 3 a green copy of the first path bends until it ends on the winner, the old path fades (illustrative) · 4 who the judge is in practice: a reward model trained on human choices, a vision-language model with a rubric, and the result of Flow-GRPO; the parallel with language models.</p>
+    <p><b>Exact / source:</b> REAL: the three images are SiT-XL/2 256×256 (class-conditional flow matching, run 2026-11-21, lab/branch_fm.py, see LAB.md "Branching run for slide 48"): class 281 "tabby cat", noise seed 0, guidance w = 2.5, 32 Euler steps. A = the deterministic sample. B = the same run up to step 13 (t = 13/32 ≈ 0.4); there, with the model's v, x̂₁ = x_t + (1 − t)v and x̂₀ = x_t − t·v, the noise estimate is re-drawn as √(1 − ρ²)·x̂₀ + ρ·ξ (ρ = 0.8, ξ seed 1001), x_t = (1 − t)x̂₀ + t·x̂₁ (same noise level), then deterministic Euler to t = 1. This is the kind of stochastic step RL methods for flow models add to explore. B was picked by eye among 8 branches (2 values of ρ × 4 seeds) because it is visibly cleaner. The judge is real but simple: CLIP ViT-B/32 (openai/clip-vit-base-patch32) cosine similarity × 100 to "a photo of a tabby cat": A 29.12, B 30.26 (the slide rounds to 29.1 / 30.3); judge and eye agree on this pair, though the gap is small and CLIP did not always agree with the eye on the other branches. CLIP is a stand-in, not a preference model; SiT is class-conditional, a stand-in for a text-to-image model. SCHEMATIC: the curves are drawn Bezier paths between the real images (the real path lives in a 4×32×32 latent space); the bending in click 3 illustrates what training does, it was not computed. Reward models: ImageReward (Xu et al. 2023, arXiv:2304.05977), trained on 137k expert comparisons; PickScore (Kirstain et al. 2023, arXiv:2305.01569), a CLIP model trained on Pick-a-Pic, preferences collected in a web app from real users; HPS v2 (Wu et al. 2023, arXiv:2306.09341), CLIP fine-tuned on HPD v2, 798,090 choices on 433,760 image pairs (the "≈ 800 K" in the tracker and the chip). Methods: reward back-propagation through sampling: ReFL (in the ImageReward paper), DRaFT (Clark et al. 2023, arXiv:2309.17400), AlignProp (Prabhudesai et al. 2023, arXiv:2310.03739). Policy-gradient RL: DDPO (Black et al. 2023, arXiv:2305.13301), denoising as a multi-step decision problem. Preference optimisation without a reward model: Diffusion-DPO (Wallace et al. 2023, arXiv:2311.12908), SDXL on 851K Pick-a-Pic pairs; SD3 also applies DPO with LoRA at the end (arXiv:2403.03206, App. C). RL for flow matching: Flow-GRPO (Liu et al. 2025, arXiv:2505.05470, NeurIPS 2025) turns the deterministic ODE sampler into an SDE with the same marginals so that samples become random and policy gradients apply; SD3.5-Medium GenEval 63% → 95%; follow-ups DanceGRPO and MixGRPO (Li et al., arXiv:2507.21802, revised Feb 2026: mixes ODE and SDE steps, ~50% less training time). Sources: https://arxiv.org/abs/2304.05977 · https://arxiv.org/abs/2305.01569 · https://arxiv.org/abs/2306.09341 · https://arxiv.org/abs/2309.17400 · https://arxiv.org/abs/2310.03739 · https://arxiv.org/abs/2305.13301 · https://arxiv.org/abs/2311.12908 · https://arxiv.org/abs/2505.05470 · https://arxiv.org/abs/2507.21802</p>
+  </aside>
+</section>
+
+<!-- ===== 50-recap ===== -->
+<section class="slide s50" data-section="Wrap-up" data-min="2">
+  <h2>Flow matching in four pictures</h2>
+  <div class="body">
+    <div class="s50-grid">
+      <div class="s50-col">
+        <div class="s50-head"><span class="n">01</span>Moving distributions</div>
+        <div class="s50-box"><div class="s50-frame"></div>
+          <div class="fragment fade"><div class="anim s50-pic" data-anim="sdv-picto" data-opts='{"kind":"clouds"}' data-autoplay></div>
+            <p class="s50-cap">Generate = move <span class="c-noise">noise</span> onto <span class="c-data">data</span></p></div>
+        </div>
+      </div>
+      <div class="s50-col">
+        <div class="s50-head"><span class="n">02</span>Flow matching</div>
+        <div class="s50-box"><div class="s50-frame"></div>
+          <div class="fragment fade"><div class="anim s50-pic" data-anim="sdv-picto" data-opts='{"kind":"lines"}' data-autoplay></div>
+            <p class="s50-cap">Train on straight lines, learn the <span class="c-v">average arrow</span></p></div>
+        </div>
+      </div>
+      <div class="s50-col">
+        <div class="s50-head"><span class="n">03</span>The network</div>
+        <div class="s50-box"><div class="s50-frame"></div>
+          <div class="fragment fade"><div class="anim s50-pic" data-anim="sdv-picto" data-opts='{"kind":"tokens"}' data-autoplay></div>
+            <p class="s50-cap">A <span class="c-mod">transformer</span> predicts the velocity</p></div>
+        </div>
+      </div>
+      <div class="s50-col">
+        <div class="s50-head"><span class="n">04</span>Latent space</div>
+        <div class="s50-box"><div class="s50-frame"></div>
+          <div class="fragment fade"><div class="anim s50-pic" data-anim="sdv-picto" data-opts='{"kind":"latent"}' data-autoplay></div>
+            <p class="s50-cap">Everything happens in a latent space</p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 88:30 → 90:30</b> · 2 min · <span style="opacity:.6">50-recap</span></p>
+    <p><b>Say:</b> If you remember four pictures, remember these. Generating means moving noise onto data along a velocity field. Flow matching learns that field from straight lines between random noise–data pairs: the network learns the average arrow with one MSE loss. The network is a Transformer on patches. And it all runs in the compressed latent space of an autoencoder.</p>
+    <p><b>Clicks:</b> 1 moving distributions · 2 flow matching · 3 the network · 4 latent space (each pictogram loops by itself once shown).</p>
+    <p><b>Exact / source:</b> the same pictograms as the four section dividers: exact cat-outline toy flow; 1D two-mode toy with the exact average velocity; the cat (CC0) mixed with noise at t = 0.7 and cut into patches; real SD VAE latent channels of the cat (run 2026-11-20).</p>
+  </aside>
+</section>
+
+<!-- ===== 51-reading ===== -->
+<section class="slide s51" data-min="1">
+  <h2>To go further</h2>
+  <div class="body">
+    <div class="s51-list">
+      <div class="s51-g s51-first">Method</div><div class="s51-first">Lipman et al.</div><div class="s51-yr s51-first">2023</div><div class="s51-t s51-first">Flow matching for generative modeling</div><div class="s51-id s51-first">arXiv:2210.02747</div>
+      <div class="s51-g"></div><div class="">Liu, Gong &amp; Liu</div><div class="s51-yr">2023</div><div class="s51-t">Flow straight and fast: <b>rectified flow</b></div><div class="s51-id">arXiv:2209.03003</div>
+      <div class="s51-g"></div><div class="">Albergo &amp; Vanden-Eijnden</div><div class="s51-yr">2023</div><div class="s51-t">Building normalizing flows with <b>stochastic interpolants</b></div><div class="s51-id">arXiv:2209.15571</div>
+      <div class="s51-g s51-first">Tutorials</div><div class="s51-first">Lipman et al.</div><div class="s51-yr s51-first">2024</div><div class="s51-t s51-first">Flow Matching Guide and Code</div><div class="s51-id s51-first">arXiv:2412.06264</div>
+      <div class="s51-g"></div><div class="">S. Hawley</div><div class="s51-yr">2024</div><div class="s51-t">Flow With What You Know (blog post)</div><div class="s51-id">drscotthawley.github.io</div>
+      <div class="s51-g s51-first">Architectures</div><div class="s51-first">Peebles &amp; Xie</div><div class="s51-yr s51-first">2023</div><div class="s51-t s51-first"><b>DiT</b>: scalable diffusion models with transformers</div><div class="s51-id s51-first">arXiv:2212.09748</div>
+      <div class="s51-g"></div><div class="">Ma et al.</div><div class="s51-yr">2024</div><div class="s51-t"><b>SiT</b>: scalable interpolant transformers</div><div class="s51-id">arXiv:2401.08740</div>
+      <div class="s51-g"></div><div class="">Esser et al.</div><div class="s51-yr">2024</div><div class="s51-t"><b>SD3</b>: scaling rectified flow transformers</div><div class="s51-id">arXiv:2403.03206</div>
+      <div class="s51-g"></div><div class="">Rombach et al.</div><div class="s51-yr">2022</div><div class="s51-t"><b>Latent diffusion</b>: high-resolution image synthesis</div><div class="s51-id">arXiv:2112.10752</div>
+    </div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 90:30 → 91:30</b> · 1 min · <span style="opacity:.6">51-reading</span></p>
+    <p><b>Say:</b> If you read one thing, read the "Flow Matching Guide and Code": it covers everything of today with code. For intuition, Scott Hawley's blog post has the crossing-lines picture we used. The three method papers appeared almost at the same time in 2022 under three names (flow matching, rectified flow, stochastic interpolants) for the same idea. DiT and SiT are the network of section 3; latent diffusion and SD3 are section 4 and today's large models.</p>
+    <p><b>Clicks:</b> none.</p>
+    <p><b>Exact / source:</b> arXiv identifiers as listed (the year is the publication year of the conference version, 2023 for ICLR 2023 papers). Hawley's post: drscotthawley.github.io/blog/posts/FlowModels.html.</p>
+  </aside>
+</section>
+
+<!-- ===== 52-credits ===== -->
+<section class="slide s52" data-min="0.5">
+  <h2>Credits and sources</h2>
+  <div class="body">
+    <p class="s52-note">Opening media: official samples of the named models, taken from their own pages, used here for teaching.</p>
+    <div class="s52-tab">
+      <div class="s52-h"></div><div class="s52-h">File in assets/media/ (videos + .jpg poster)</div><div class="s52-h">Model</div><div class="s52-h">Organisation</div><div class="s52-h">Source</div>
+      <div class="s52-k">Images</div><div class="s52-src">flux1-whale.jpg</div><div class="s52-m">FLUX.1</div><div class="">Black Forest Labs</div><div class="s52-src">github.com/black-forest-labs/flux</div>
+      <div class="s52-k"></div><div class="s52-src">flux2-frog.jpg</div><div class="s52-m">FLUX.2 [dev]</div><div class="">Black Forest Labs</div><div class="s52-src">github.com/black-forest-labs/flux2</div>
+      <div class="s52-k"></div><div class="s52-src">flux2klein-clay-sheep.jpg</div><div class="s52-m">FLUX.2 [klein]</div><div class="">Black Forest Labs</div><div class="s52-src">github.com/black-forest-labs/flux2</div>
+      <div class="s52-k"></div><div class="s52-src">prx-pagoda.jpg, prx-lanterns.jpg</div><div class="s52-m">PRX (prx-1024-t2i-beta)</div><div class="">Photoroom</div><div class="s52-src">huggingface.co/Photoroom</div>
+      <div class="s52-k"></div><div class="s52-src">zimage-mountain.jpg</div><div class="s52-m">Z-Image</div><div class="">Tongyi-MAI (Alibaba)</div><div class="s52-src">huggingface.co/Tongyi-MAI</div>
+      <div class="s52-k"></div><div class="s52-src">lumina2-red-cabin.jpg</div><div class="s52-m">Lumina-Image 2.0</div><div class="">Alpha-VLLM</div><div class="s52-src">huggingface.co/Alpha-VLLM</div>
+      <div class="s52-k s52-first">Video</div><div class="s52-src s52-first">wan22-polar-bear-lava.mp4</div><div class="s52-m s52-first">Wan2.2</div><div class="s52-first">Alibaba (Wan team)</div><div class="s52-src s52-first">huggingface.co/Wan-AI</div>
+      <div class="s52-k"></div><div class="s52-src">ltx-raccoon.mp4</div><div class="s52-m">LTX-Video</div><div class="">Lightricks</div><div class="s52-src">huggingface.co/Lightricks</div>
+      <div class="s52-k"></div><div class="s52-src">mochi-candle.mp4</div><div class="s52-m">Mochi 1 (preview)</div><div class="">Genmo</div><div class="s52-src">huggingface.co/genmo</div>
+      <div class="s52-k s52-first">Audio</div><div class="s52-src s52-first">speech-f5tts.mp3</div><div class="s52-m s52-first">F5-TTS</div><div class="s52-first">SWivid (F5-TTS authors)</div><div class="s52-src s52-first">swivid.github.io/F5-TTS</div>
+      <div class="s52-k"></div><div class="s52-src">music-acestep.mp3</div><div class="s52-m">ACE-Step v1 3.5B</div><div class="">ACE Studio × StepFun</div><div class="s52-src">ace-step.github.io</div>
+      <div class="s52-k"></div><div class="s52-src">sfx-tangoflux.mp3</div><div class="s52-m">TangoFlux</div><div class="">DeCLaRe Lab (SUTD) + Lambda</div><div class="s52-src">tangoflux.github.io</div>
+    </div>
+    <div class="s52-other">
+      <div><b>Real runs</b> 2026-11-20 and 2026-11-21 (CPU): SiT-XL/2 256×256 (Ma et al. 2024) and the SD VAE (ft-ema, from facebook/DiT-XL-2-256)</div>
+      <div><b>Cat photo</b> “Chelsea”, Stefan van der Walt, CC0 (scikit-image sample data): every pixel computation</div>
+      <div><b>Toy figures</b> exact Gaussian mixtures computed in the browser; crossing-lines picture after S. Hawley, “Flow With What You Know”</div>
+      <div><b>Fonts</b> Barlow Condensed, Source Sans 3, JetBrains Mono</div>
+    </div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 91:30 → 92:00</b> · 0.5 min · <span style="opacity:.6">52-credits</span></p>
+    <p><b>Say:</b> All the opening images, videos and sounds are official samples published by the model authors; they are shown for teaching, with their source. Everything else is either computed (the toys, the cat) or comes from our own runs of SiT-XL/2.</p>
+    <p><b>Clicks:</b> none.</p>
+    <p><b>Exact / source:</b> exact download URLs, licences, prompts and the evidence that each model is trained with flow matching are in MEDIA.md (Mochi 1 and Wan2.2: objective inferred from official code / the Wan2.1 report). Run details (weights, seeds, timings) are in LAB.md. No photos of people, no logos.</p>
+  </aside>
+</section>
+
+<!-- ===== 53-questions ===== -->
+<section class="slide divider s53" data-section="Wrap-up" data-nomap data-min="1">
+  <div class="dv-left">
+    <div class="dv-num">?</div>
+    <div class="dv-title">Questions?</div>
+    <div class="dv-sub">Thank you! · Merci !</div>
+  </div>
+  <div class="dv-right">
+    <div class="brackets">
+      <div class="s53-stack">
+        <img class="f0" src="assets/img/run2/traj_xt_0.jpg" alt="decoded sample at t = 0/8">
+        <img class="f1" src="assets/img/run2/traj_xt_1.jpg" alt="decoded sample at t = 1/8">
+        <img class="f2" src="assets/img/run2/traj_xt_2.jpg" alt="decoded sample at t = 2/8">
+        <img class="f3" src="assets/img/run2/traj_xt_3.jpg" alt="decoded sample at t = 3/8">
+        <img class="f4" src="assets/img/run2/traj_xt_4.jpg" alt="decoded sample at t = 4/8">
+        <img class="f5" src="assets/img/run2/traj_xt_5.jpg" alt="decoded sample at t = 5/8">
+        <img class="f6" src="assets/img/run2/traj_xt_6.jpg" alt="decoded sample at t = 6/8">
+        <img class="f7" src="assets/img/run2/traj_xt_7.jpg" alt="decoded sample at t = 7/8">
+        <img class="f8" src="assets/img/run2/traj_xt_8.jpg" alt="generated tabby cat">
+      </div>
+    </div>
+    <div class="credit">run 2026-11-21 · SiT-XL/2 (flow matching) · class “tabby cat” · 32 Euler steps, decoded every 4 steps</div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 92:00 → 93:00</b> · 1 min · <span style="opacity:.6">53-questions</span></p>
+    <p><b>Say:</b> Thank you. Questions? (The loop on the right is the real trajectory of the opening slide: noise, then 32 Euler steps along the learned velocity field, decoded every 4 steps.)</p>
+    <p><b>Clicks:</b> none; the frames loop by themselves while the slide is shown.</p>
+    <p><b>Exact / source:</b> real run 2026-11-21, SiT-XL/2 256×256, class 281, seed 0, w = 4, 32 Euler steps, frames traj_xt_0..8 (LAB.md group 1). The cross-fade between consecutive frames is a display effect.</p>
+  </aside>
+</section>
+
+</div></div></div>
+<script src="assets/vendor/katex/katex.min.js"></script>
+<script src="assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script src="assets/vendor/hljs/highlight.min.js"></script>
+<script src="assets/js/macros.js"></script>
+<script src="assets/js/cat-data.js"></script>
+<script src="assets/js/anims/anim-core.js"></script>
+<script src="assets/js/diff-lib.js"></script>
+<script src="assets/js/fm-lib.js"></script>
+<script src="assets/js/data/genfam-toy.js"></script>
+<script src="assets/js/data/trilemma.js"></script>
+<script src="assets/js/data/genreal.js"></script>
+<script src="assets/js/data/media-peaks.js"></script>
+<script src="assets/js/data/24-lines-cross-shared.js"></script>
+<script src="assets/js/data/43-fm-in-latent-vpred.js"></script>
+<script src="assets/js/anims/anim-s00-title.js"></script>
+<script src="assets/js/anims/anim-g0-timeline.js"></script>
+<script src="assets/js/anims/anim-g1-vae.js"></script>
+<script src="assets/js/anims/anim-g2-gan.js"></script>
+<script src="assets/js/anims/anim-g3-flows.js"></script>
+<script src="assets/js/anims/anim-g4-diffusion.js"></script>
+<script src="assets/js/anims/anim-g5-trilemma.js"></script>
+<script src="assets/js/anims/anim-s01-images.js"></script>
+<script src="assets/js/anims/anim-s02-video.js"></script>
+<script src="assets/js/anims/anim-s03-sound.js"></script>
+<script src="assets/js/anims/anim-s04-one-recipe.js"></script>
+<script src="assets/js/anims/anim-s05-hook.js"></script>
+<script src="assets/js/anims/anim-sdv-picto.js"></script>
+<script src="assets/js/anims/anim-s11-cloud.js"></script>
+<script src="assets/js/anims/anim-s12-sampling.js"></script>
+<script src="assets/js/anims/anim-s13-transport.js"></script>
+<script src="assets/js/anims/anim-s14-density.js"></script>
+<script src="assets/js/anims/anim-s15-field.js"></script>
+<script src="assets/js/anims/anim-s16-euler.js"></script>
+<script src="assets/js/anims/anim-s21-only-samples.js"></script>
+<script src="assets/js/anims/anim-s22-straight-line.js"></script>
+<script src="assets/js/anims/anim-s23-line-on-images.js"></script>
+<script src="assets/js/anims/anim-s24-lines.js"></script>
+<script src="assets/js/anims/anim-s25-average.js"></script>
+<script src="assets/js/anims/anim-s26-loss.js"></script>
+<script src="assets/js/anims/anim-s27-train-loop.js"></script>
+<script src="assets/js/anims/anim-s29-quiz.js"></script>
+<script src="assets/js/anims/anim-s2a-sampling.js"></script>
+<script src="assets/js/anims/anim-s31-contract.js"></script>
+<script src="assets/js/anims/anim-s32-patchify.js"></script>
+<script src="assets/js/anims/anim-s33-block.js"></script>
+<script src="assets/js/anims/anim-s34-time.js"></script>
+<script src="assets/js/anims/anim-s34b-class.js"></script>
+<script src="assets/js/anims/anim-s36-dit.js"></script>
+<script src="assets/js/anims/anim-s35-text.js"></script>
+<script src="assets/js/anims/anim-s35b-xattn.js"></script>
+<script src="assets/js/anims/anim-s37-guidance.js"></script>
+<script src="assets/js/anims/anim-s41-why-latent.js"></script>
+<script src="assets/js/anims/anim-s42-autoencoder.js"></script>
+<script src="assets/js/anims/anim-s43-fm-in-latent.js"></script>
+<script src="assets/js/anims/anim-s44-trajectory.js"></script>
+<script src="assets/js/anims/anim-s45-modalities.js"></script>
+<script src="assets/js/anims/anim-s46-captions.js"></script>
+<script src="assets/js/anims/anim-s47-quality.js"></script>
+<script src="assets/js/anims/anim-s48-reward.js"></script>
+<script src="assets/js/deck.js"></script>
+<script src="assets/js/present.js"></script>
+</body>
+</html>

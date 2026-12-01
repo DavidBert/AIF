@@ -1,0 +1,10 @@
+/* 52-reading: an aligned reference list grouped by the lecture's sections (same layout as lecture 1, slide 51) */
+.s52 .s52-list { display: grid; grid-template-columns: 160px 290px 66px 1fr 260px; font-size: 24px; line-height: 1.3; align-items: start; margin-top: 4px; }
+.s52 .s52-list > div { padding: 8px 22px 8px 0; }
+.s52 .s52-list > div:nth-child(5n) { padding-right: 0; }
+.s52 .s52-g { font-family: var(--font-display); font-weight: 600; font-size: 28px; line-height: 31px; color: var(--accent); }
+.s52 .s52-first { border-top: 2px solid var(--line); padding-top: 14px !important; }
+.s52 .s52-yr { color: var(--muted); }
+.s52 .s52-t { font-style: italic; }
+.s52 .s52-t b { font-style: normal; }
+.s52 .s52-id { font-family: var(--font-mono); font-size: 19px; line-height: 1.6; color: var(--muted); white-space: nowrap; }

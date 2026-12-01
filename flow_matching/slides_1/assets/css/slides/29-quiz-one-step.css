@@ -1,0 +1,4 @@
+.s29 .qrow { display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px; margin: 0 60px; }
+.s29 .qcard { text-align: center; font-size: 32px; transition: opacity .5s, border-color .5s, background-color .5s; }
+.s29.revealed .qcard:not(.right) { opacity: .4; }
+.s29.revealed .qcard.right { border-color: var(--pos); background: color-mix(in srgb, var(--pos) 12%, var(--surface)); }

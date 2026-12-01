@@ -1,0 +1,7 @@
+/* 54-questions: FlowEdit image loop */
+.s54 .s54-fr { transition: none !important; }
+.s54 .s54-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 14px; box-sizing: border-box; border: 3px solid var(--line); }
+.s54 .s54-img.s54-edit { border: 4px solid var(--c-data); }
+.s54 .s54-chip { position: absolute; left: 14px; bottom: 14px; padding: 6px 12px; border-radius: 10px; font-size: 22px; font-style: italic;
+  color: var(--c-cond); background: color-mix(in srgb, var(--surface) 88%, transparent); white-space: nowrap; }
+.s54 .s54-ar { font-style: normal; color: var(--fg); }

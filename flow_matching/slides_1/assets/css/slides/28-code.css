@@ -1,0 +1,29 @@
+/* slide 28: large code block; one highlight bar moves between line groups (driven by empty .fragment markers) */
+.s28 .cw {
+  --L: 52px; --p: 30px; --a: 0; --n: 0; --c: var(--accent);
+  position: relative; align-self: center; border-radius: 16px; overflow: hidden;
+  background: var(--surface-2); border: 2px solid var(--line);
+}
+.s28 .cw pre.code {
+  position: relative; z-index: 1; background: transparent; border: 0; border-radius: 0;
+  font-size: 34px; line-height: var(--L); padding: var(--p) 44px;
+}
+.s28 .cw .bar {
+  position: absolute; z-index: 0; left: 0; right: 0;
+  top: calc(var(--p) + var(--a) * var(--L) - 5px); height: calc(var(--n) * var(--L) + 10px);
+  background: color-mix(in srgb, var(--c) 18%, transparent); border-left: 8px solid var(--c);
+  opacity: 0; transition: top .6s cubic-bezier(.3,.7,.3,1), height .6s cubic-bezier(.3,.7,.3,1), opacity .4s, background-color .6s, border-color .6s;
+}
+.s28 .cw .veil {
+  position: absolute; z-index: 2; left: 0; right: 0; pointer-events: none;
+  background: color-mix(in srgb, var(--surface-2) 62%, transparent);
+  opacity: 0; transition: top .6s cubic-bezier(.3,.7,.3,1), height .6s cubic-bezier(.3,.7,.3,1), opacity .4s;
+}
+.s28 .cw .veil.top { top: 0; height: calc(var(--p) + var(--a) * var(--L) - 5px); }
+.s28 .cw .veil.bot { top: calc(var(--p) + (var(--a) + var(--n)) * var(--L) + 5px); bottom: 0; }
+.s28 .fragment.f1, .s28 .fragment.f2, .s28 .fragment.f3 { position: absolute; width: 0; height: 0; }
+.s28:has(.f1.current-fragment) .cw { --a: 0; --n: 3; --c: var(--accent); }
+.s28:has(.f2.current-fragment) .cw { --a: 4; --n: 2; --c: var(--c-xt); }
+.s28:has(.f3.current-fragment) .cw { --a: 7; --n: 2; --c: var(--c-v); }
+.s28:has(.fragment.current-fragment) .cw .bar,
+.s28:has(.fragment.current-fragment) .cw .veil { opacity: 1; }

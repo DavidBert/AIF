@@ -1,0 +1,6 @@
+/* slide 21: the line under the animation switches with the animation step (set by anim-s21-only-samples) */
+.s21 .s21-line { position: relative; height: 66px; margin-top: 10px; }
+.s21 .s21-line > * { position: absolute; left: 0; right: 0; top: 0; margin: 0; opacity: 0; transition: opacity .6s ease; }
+.s21 .s21-line > .one-line { top: 6px; }
+.s21 .s21-line[data-st="0"] .s21-l0, .s21 .s21-line[data-st="1"] .s21-l0,
+.s21 .s21-line[data-st="2"] .s21-l1, .s21 .s21-line[data-st="3"] .s21-l2 { opacity: 1; }
