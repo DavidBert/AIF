@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Controlling flow models</title>
+<meta name="deck-footer" content="Controlling flow models · David Bertoin">
+<meta name="description" content="75-minute lecture: controlling and adapting flow-matching models (MMDiT, editing, control, KV cache, LoRA) (David Bertoin).">
+<link rel="stylesheet" href="assets/vendor/fonts/fonts.css">
+<link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="assets/css/anims.css">
+<link rel="stylesheet" href="assets/css/deck.css">
+<link rel="stylesheet" href="assets/css/fm.css">
+<link rel="stylesheet" href="assets/css/slides/02-recap.css">
+<link rel="stylesheet" href="assets/css/slides/44-lora-real.css">
+<link rel="stylesheet" href="assets/css/slides/45-lora-use.css">
+<link rel="stylesheet" href="assets/css/slides/52-reading.css">
+<link rel="stylesheet" href="assets/css/slides/53-credits.css">
+<link rel="stylesheet" href="assets/css/slides/54-questions.css">
+</head>
+<body>
+<div id="viewport"><div id="stage"><div class="deck">
+
+<!-- ===== 00-title ===== -->
+<section class="slide title-slide" data-section="Opening" data-min="0.5">
+  <div class="logos">
+    <span class="lg"><img src="assets/img/insa-logo.png" alt="INSA Toulouse" style="height:70px"></span>
+    <span class="lg"><img src="assets/img/wikistat-logo.png" alt="WikiStat" style="height:50px"></span>
+  </div>
+  <div class="tmain" style="grid-template-columns:1.05fr 1fr">
+    <div class="brackets">
+      <h1>Controlling flow models</h1>
+      <div class="who">Editing, conditioning and adapting: lecture 2</div>
+      <div class="who small" style="margin-top:22px">David Bertoin · INSA Toulouse · 2026</div>
+    </div>
+    <div class="stack" style="align-items:center;gap:0">
+      <div class="anim" data-anim="s00-title" data-autoplay style="width:640px;height:610px"></div>
+      <div class="media-cap"><span class="c-noise">noise</span> → <span class="c-data">data</span>, free or <span class="c-cond">constrained</span>: exact 2D toy</div>
+    </div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 0:00 → 0:30</b> · 0.5 min · <span style="opacity:.6">00-title</span></p>
+    <p><b>Say:</b> Last time we learned to move noise onto data: the blue points follow the flow and land on the cat. Today we take control of that flow. On the right, half of the time the flow is left free; the other half, a magenta line forces the points' horizontal coordinate, and they land only where the cat meets the line. Forcing, editing and adapting the flow is what this lecture is about.</p>
+    <p><b>Clicks:</b> none. The animation loops by itself (free flow, then constrained flow) and pauses when the slide is not shown.</p>
+    <p><b>Exact / source:</b> exact toy: noise points from N(0, I) moved by the closed-form marginal velocity of the cat-outline Gaussian mixture (RK4 for the free flow). Constrained flow: 40 Euler steps of the same exact velocity, and after each step the horizontal coordinate is overwritten by its noised known value (1 − t)·x₀ + t·c, with c the line's position (the replacement trick of slide 23). No network involved.</p>
+  </aside>
+</section>
+
+<!-- ===== 01-wants ===== -->
+<section class="slide s01" data-min="2">
+  <h2>Text-to-image is not enough</h2>
+  <div class="body">
+    <div class="anim" data-anim="s01-wants" style="height:640px"></div>
+    <p class="one-line">In practice we start from <b>an image</b>, not only from a prompt</p>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 0:30 → 2:30</b> · 2 min · <span style="opacity:.6">01-wants</span></p>
+    <p><b>Say:</b> Lecture 1 ended with text-to-image: a prompt in, an image out. In practice people rarely want that alone. They want to edit a photo with an instruction, follow a layout they already have, fill a hole, enlarge a small image, or put an object they own into a new scene. Every pair here is "an image in, an image out": today is about how a flow model can do that.</p>
+    <p><b>Clicks:</b> 0 edit by instruction ("Add a small wooden sign in the foreground in front of the penguins with the text 'Welcome to Penguin Beach'") · 1 follow a layout: an edge map becomes an owl · 2 fill a hole: the masked dog becomes a tiger ("a tiger sitting on a park bench") · 3 enlarge: 64 × 64 → 256 × 256 · 4 reuse a subject: the same clock in a new scene. Each "after" cross-fades from its "before" (a display effect only).</p>
+    <p><b>Exact / source:</b> official samples, see MEDIA.md and the credits slide: Qwen-Image-Edit (Qwen team, Alibaba, 2025, model card); FLUX.1 Canny [dev] (Black Forest Labs, 2024, github.com/black-forest-labs/flux, docs/structural-conditioning.md); SD-XL Inpainting 0.1 (Hugging Face Diffusers team, 2023, model card; the magenta mask overlay was drawn by us from the official image and mask); SR3 (Google Research, 2021, iterative-refinement.github.io, arXiv:2104.07636; input shown bicubic-upsampled); OminiControl on FLUX.1 [schnell] (NUS, 2024, github.com/Yuanshi9815/OminiControl).</p>
+  </aside>
+</section>
+
+<!-- ===== 02-recap ===== -->
+<section class="slide s02" data-min="2.5">
+  <h2>Last time, in one picture</h2>
+  <div class="body">
+    <div class="s02-grid">
+      <div class="s02-col">
+        <div class="s02-head"><span class="n">01</span>Moving distributions</div>
+        <div class="s02-box"><div class="anim s02-pic" data-anim="sdv-picto" data-opts='{"kind":"clouds"}' data-autoplay></div></div>
+        <p class="s02-cap">Move <span class="c-noise">noise</span> onto <span class="c-data">data</span></p>
+      </div>
+      <div class="s02-col">
+        <div class="s02-head"><span class="n">02</span>Flow matching</div>
+        <div class="s02-box"><div class="anim s02-pic" data-anim="sdv-picto" data-opts='{"kind":"lines"}' data-autoplay></div></div>
+        <p class="s02-cap">Learn the <span class="c-v">average arrow</span></p>
+      </div>
+      <div class="s02-col">
+        <div class="s02-head"><span class="n">03</span>The network</div>
+        <div class="s02-box"><div class="anim s02-pic" data-anim="sdv-picto" data-opts='{"kind":"tokens"}' data-autoplay></div></div>
+        <p class="s02-cap">A <span class="c-mod">transformer</span> on patches</p>
+      </div>
+      <div class="s02-col">
+        <div class="s02-head"><span class="n">04</span>Latent space</div>
+        <div class="s02-box"><div class="anim s02-pic" data-anim="sdv-picto" data-opts='{"kind":"latent"}' data-autoplay></div></div>
+        <p class="s02-cap">All in a latent space</p>
+      </div>
+    </div>
+    <div class="s02-eqs">
+      <div class="fragment fade s02-eq"><div class="s02-tag">train on</div><div class="eq">$$\xt = (1-\ts)\,\xn + \ts\,\xd$$</div></div>
+      <div class="fragment fade s02-eq"><div class="s02-tag">sample with</div><div class="eq">$$\xt \leftarrow \xt + \Delta t\cdot\vth(\xt,\ts,\cc)$$</div></div>
+    </div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 2:30 → 5:00</b> · 2.5 min · <span style="opacity:.6">02-recap</span></p>
+    <p><b>Say:</b> Four pictures from last time. One: generating means moving a cloud of noise onto the data. Two: flow matching learns this motion from straight noise–data lines; the network regresses the average arrow with one MSE loss. Three: the network is a Transformer on patches of the noisy image. Four: it all runs in the compressed latent space of an autoencoder. Two formulas carry everything: the straight line we train on, and the Euler step we sample with, where the condition c (the prompt) is already an input. Today, everything happens around these two lines.</p>
+    <p><b>Clicks:</b> 0 the four pictograms (each loops by itself) · 1 the training line x_t = (1 − t)·x₀ + t·x₁ · 2 the sampling step x_t ← x_t + Δt·v_θ(x_t, t, c).</p>
+    <p><b>Exact / source:</b> the pictograms of lecture 1: exact cat-outline toy flow; 1D two-mode toy with the exact average velocity; the cat (CC0) mixed with noise at t = 0.7 and cut into patches; real SD VAE latent channels of the cat (run 2026-11-20). Convention t = 0 noise, t = 1 data (Lipman et al. 2023).</p>
+  </aside>
+</section>
+
+<!-- ===== 03-three-places ===== -->
+<section class="slide s03" data-min="2.5">
+  <h2>Three places to take control</h2>
+  <div class="body">
+    <div class="anim" data-anim="s03-places" style="height:660px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 5:00 → 7:30</b> · 2.5 min · <span style="opacity:.6">03-three-places</span></p>
+    <p><b>Say:</b> Here is sampling as we left it: start from noise, call the network N times, follow its arrows along a trajectory, get an image. If we want the model to do something else than plain text-to-image, there are exactly three places to act. The trajectory: where we start and what we overwrite on the way, with no training at all. The input: what the network sees besides x_t, which means training a model that accepts it. The weights: what the network is, changed cheaply with a small add-on. This is the map of today; it comes back at the end as "which tool for which job".</p>
+    <p><b>Clicks:</b> 0 the pipeline (the dot runs from t = 0 to t = 1 while the image appears) · 1 the trajectory: image-to-image, inversion (start in the middle) · 2 the input: masks, small images, control maps, references (a second input chip) · 3 the weights: LoRA (a small add-on inside the network) · 4 the cost of each: no training · train a conditional model · train a small add-on.</p>
+    <p><b>Exact / source:</b> schematic. The noise-to-image cross-fade on the right tile is a display effect, not a real sampling run (the cat photo is CC0). The colour of each place (teal, magenta, orange) is reused on the section dividers and on the final map.</p>
+  </aside>
+</section>
+
+<!-- ===== 10-div-mmdit ===== -->
+<section class="slide divider" data-section="The backbone" data-min="0.5">
+  <div class="dv-left">
+    <div class="dv-num">01</div>
+    <div class="dv-title">The backbone</div>
+    <div class="dv-sub">MMDiT: text and image in one sequence</div>
+    <ol class="course-map" data-auto></ol>
+  </div>
+  <div class="dv-right">
+    <div class="brackets"><div class="anim" data-anim="s10-picto" data-autoplay style="width:600px;height:600px"></div></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 7:30 → 8:00</b> · 0.5 min · <span style="opacity:.6">10-div-mmdit</span></p>
+    <p><b>Say:</b> Before we control a model, let us look at the network that today's large text-to-image models actually use. The prompt is no longer read from the side: its tokens and the image tokens go through the same attention, in both directions.</p>
+    <p><b>Clicks:</b> none (the pictogram loops by itself: text tokens on top, image tokens below, one shared attention band; information travels both ways).</p>
+    <p><b>Exact / source:</b> pictogram only (illustrative). The architecture is the MM-DiT of Stable Diffusion 3 (Esser et al. 2024, arXiv:2403.03206), also used by FLUX.1.</p>
+  </aside>
+</section>
+
+<!-- ===== 11-dit-recap ===== -->
+<section class="slide s11" data-min="2.5">
+  <h2>So far: one stream of image tokens</h2>
+  <div class="body">
+    <div class="anim" data-anim="s11-dit" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 8:00 → 10:30</b> · 2.5 min · <span style="opacity:.6">11-dit-recap</span></p>
+    <p><b>Say:</b> Recall the DiT of last time: the sequence that goes through the blocks is made of image tokens only. Time, or the class, steers every block from the side by scaling and shifting. When the condition is text, the image tokens read it through cross-attention. Let us open that layer: the queries come from the image tokens, the keys and values come from the text tokens, so the attention matrix is rectangular, one row per patch, one column per word, and each row is a softmax. Each patch adds its row times the values to itself; the text tokens are a fixed reference, never updated. In the next slides this rectangular image-reads-text matrix becomes one of four blocks.</p>
+    <p><b>Clicks:</b> 1 the time (or class) vector scales and shifts every part of the block · 2 the text tokens appear on the left; cross-attention reads them, one way (arrows into the block) · 3 zoom into cross-attention: each image token goes through W_Q and gives a query (what am I looking for?) · 4 each text token goes through W_K and W_V and gives a key and a value · 5 every query meets every key: the 7 × 7 matrix softmax(Q·Kᵀ/√d) fills row by row; the highlighted patch (the cat's eye) puts most of its weight on "cat" · 6 each image token receives its row × V and changes (pulse from the values through the row); the text tokens stay exactly as they were.</p>
+    <p><b>Exact / source:</b> image tokens are real crops of the noisy cat (t = 0.5, exact pixel arithmetic). The token vectors (4 numbers each) and the projection matrices W_Q, W_K, W_V are illustrative (seeded); from them the arithmetic is exact and computed on the slide: Q, K, V, the scores Q·Kᵀ/√d (d = 4), the row-wise softmax that shades the cells (the numbers shown in the highlighted row), and the weighted sum of the values added to each image token. Scale-and-shift conditioning (adaLN): DiT, Peebles &amp; Xie 2023 (arXiv:2212.09748). Cross-attention to text: Latent Diffusion / Stable Diffusion 1–2, Q = W_Q·φ(z_t), K = W_K·τ_θ(y), V = W_V·τ_θ(y): queries from the image features, keys and values from the text encoder, so only image queries read text keys (Rombach et al. 2022, arXiv:2112.10752, Section 3.3). The word pieces are a simple illustrative split of the prompt of the next slide.</p>
+  </aside>
+</section>
+
+<!-- ===== 12-text-encoders ===== -->
+<section class="slide s12" data-min="2.5">
+  <h2>The prompt becomes tokens too</h2>
+  <div class="body">
+    <div class="anim" data-anim="s12-encoders" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 10:30 → 13:00</b> · 2.5 min · <span style="opacity:.6">12-text-encoders</span></p>
+    <p><b>Say:</b> The image model never sees letters. The prompt is cut into word pieces, and a text encoder, trained elsewhere and kept frozen, turns each piece into a vector: a sequence of text tokens. Over the years these encoders became much stronger: first CLIP, then the T5 language model, and now full LLMs or vision-language models. SD3 even uses three encoders at once (two CLIPs and T5). In SD3 and FLUX.1 a single pooled summary vector is also added to the time embedding; the full sequence is what the image tokens attend to.</p>
+    <p><b>Clicks:</b> 1 the pieces go through the frozen encoder: one vector per piece · 2 what sits inside the box, over time: CLIP (SD 1.x, SDXL), T5-XXL (SD3, FLUX.1), LLM / VLM (Qwen-Image, FLUX.2) · 3 pooled CLIP vector + t → scale and shift in every block; the sequence goes to attention; FLUX.2 has no pooled vector.</p>
+    <p><b>Exact / source:</b> the word-piece split is a simple illustration (no real token ids); vector values are illustrative. SD3 (Esser et al. 2024, arXiv:2403.03206, App. B.2): CLIP L/14 + OpenCLIP bigG/14 (pooled 768 + 1280 → 2048) and T5-v1.1-XXL (77 × 4096), sequence 154 × 4096; "embeddings of the timestep t and c_vec" drive the modulation. SD3 Sec. 5.3.3: T5 matters for complex prompts and spelled text, but removing it at inference "still achieves competitive performance" for most prompts. FLUX.1 (github.com/black-forest-labs/flux): T5-v1.1-XXL sequence (512 tokens for [dev]), CLIP ViT-L/14 pooled vector added to the time embedding. FLUX.2 [dev] (github.com/black-forest-labs/flux2): Mistral-Small-3.2-24B as text encoder, no pooled vector. Qwen-Image (arXiv:2508.02324): frozen Qwen2.5-VL 7B. Z-Image (arXiv:2511.22699): Qwen3-4B. PixArt-α (arXiv:2310.00426): Flan-T5-XXL.</p>
+  </aside>
+</section>
+
+<!-- ===== 13-mmdit-block ===== -->
+<section class="slide s13" data-min="3">
+  <h2>MMDiT: two streams, one attention</h2>
+  <div class="body">
+    <div class="anim" data-anim="s13-mmdit" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 13:00 → 16:00</b> · 3 min · <span style="opacity:.6">13-mmdit-block</span></p>
+    <p><b>Say:</b> Same tokens as two slides ago, same places: only the wiring changes. The block now takes both rows. Text and image are very different kinds of vectors, so each keeps its own weights: its own projections to queries, keys and values, its own MLP. But attention is computed once, over the concatenated sequence: every image token reads the text, and every text token reads the image. So the text representation is refined by the picture being drawn, block after block. The SD3 paper describes it as two transformers, one per modality, that share the attention operation.</p>
+    <p><b>Clicks:</b> 1 two lanes with their own weights · 2 one joint attention: an image token reads the text (magenta), the word "cat" reads the image (teal) · 3 own MLPs; both rows come out changed (compare slide 11: there the text never changed) · 4 time, plus the pooled text vector, scales and shifts both lanes.</p>
+    <p><b>Exact / source:</b> image tokens are real crops of the noisy cat (t = 0.5, exact pixel arithmetic); token values and arc widths are illustrative. Esser et al. 2024, "Scaling Rectified Flow Transformers for High-Resolution Image Synthesis" (SD3, arXiv:2403.03206, ICML 2024), Section 4: "we use two separate sets of weights for the two modalities … equivalent to having two independent transformers for each modality, but joining the sequences of the two modalities for the attention operation". Abstract: separate weights and "a bidirectional flow of information between image and text tokens, improving text comprehension, typography, and human preference ratings". Section 5.2.3: MM-DiT "significantly outperforms the cross-attention and vanilla variants"; a third weight set (separate CLIP and T5 streams) gave only a small gain. Largest model: depth 38, 8B parameters. FLUX.1 uses the same double-stream block (next slides).</p>
+  </aside>
+</section>
+
+<!-- ===== 14-attention-matrix ===== -->
+<section class="slide" data-min="2" data-scripts="assets/js/data/14-attention-matrix-grid.js">
+  <h2>Joint attention is four blocks</h2>
+  <div class="body">
+    <div class="anim" data-anim="s14-attn" style="height:680px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 16:00 → 18:00</b> · 2 min · <span style="opacity:.6">14-attention-matrix</span></p>
+    <p><b>Say:</b> Write the attention scores of the joint sequence [text | image] as a matrix: one row per token that is looking (query), one column per token it looks at (key and value). The two groups cut it into four blocks, and each block has its own job. A cross-attention model (Stable Diffusion 1 and 2) only had the "image reads text" block; MMDiT has all four, so the text representation is updated by the image too. Drawn to scale for a real model, almost all the cost is the image reading itself. Keep this picture: it comes back for the KV cache.</p>
+    <p><b>Clicks:</b> 1 image reads image (layout) · 2 image reads text (follow the prompt; the only block of cross-attention) · 3 text reads image (the prompt adapts to the picture) · 4 text reads text · 5 the same four blocks to scale for FLUX.1 [dev] at 1024 × 1024 (512 text + 4096 image tokens): the image-reads-image block is 79% of the pairs, the text band is thin.</p>
+    <p><b>Exact / source:</b> the token counts on the slide are schematic (4 and 6); the shades are illustrative. Real sizes for a 1024 × 1024 image: SD3 has 154 text + 4096 image tokens, i.e. 4250² = 18,062,500 scores per head and per layer, 92.9% of them in the image-reads-image block; FLUX.1 [dev] has 512 T5 tokens + 4096 image tokens, 4608² = 21,233,664 scores, 79.0% image reads image (our arithmetic). With L_text and L_image tokens the cost grows like (L_text + L_image)². In FLUX.1 the text tokens are updated in the double-stream blocks and attention runs over the concatenation in both directions (official code, src/flux/model.py). Cross-attention: Q from the image, K and V from the text (Rombach et al. 2022, arXiv:2112.10752, Section 3.3). SD3: Esser et al. 2024, arXiv:2403.03206.</p>
+  </aside>
+</section>
+
+<!-- ===== 15-double-single ===== -->
+<section class="slide s15" data-min="1.5">
+  <h2>Double-stream, then single-stream</h2>
+  <div class="body">
+    <div class="anim" data-anim="s15-double-single" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 18:00 → 19:30</b> · 1.5 min · <span style="opacity:.6">15-double-single</span></p>
+    <p><b>Say:</b> FLUX-style models start with MMDiT blocks, exactly the block of the previous slides: text and image tokens keep their own weights and meet only in the joint attention. After a few of them the two sequences are glued into one, and the rest of the network is single-stream: one set of weights for every token, like a plain Transformer, which is cheaper per parameter. At the end the text tokens are dropped and only the image tokens are turned into the velocity. The newer FLUX.2 moves even more of the depth into the single-stream part.</p>
+    <p><b>Clicks:</b> 0 the double-stream stack (× 19); the tokens flow through it · 1 the two rows are concatenated, the single-stream stack (× 38), text tokens dropped at the top · 2 FLUX.1 [dev]: 12B parameters, width 3072 · 3 the counts change to FLUX.2 [dev]: 8 double + 48 single, 32B, width 6144.</p>
+    <p><b>Exact / source:</b> block counts and widths from the official code: FLUX.1 depth = 19, depth_single_blocks = 38, hidden size 3072, 24 heads, 12B (black-forest-labs/flux, src/flux/util.py; model cards); FLUX.2 [dev] 8 double + 48 single, hidden 6144, 48 heads, 32B (black-forest-labs/flux2, src/flux2/model.py; README). FLUX.1 Kontext paper (Labs et al., 2025, arXiv:2506.15742, Section 2): double-stream blocks use separate weights for image and text tokens and mix them in attention over the concatenation; then 38 single-stream blocks (attention and MLP linears fused, run in parallel); text tokens are discarded at the end. For contrast: SD3 is double-stream only (all MM-DiT blocks); Qwen-Image uses 60 double-stream blocks (arXiv:2508.02324), Z-Image 30 single-stream only (arXiv:2511.22699). Token shades are illustrative.</p>
+  </aside>
+</section>
+
+<!-- ===== 20-div-trajectory ===== -->
+<section class="slide divider" data-section="The trajectory" data-min="0.5">
+  <div class="dv-left">
+    <div class="dv-num">02</div>
+    <div class="dv-title">The trajectory</div>
+    <div class="dv-sub">Control without training</div>
+    <ol class="course-map" data-auto></ol>
+  </div>
+  <div class="dv-right">
+    <div class="brackets"><div class="anim" data-anim="s20-picto" data-autoplay style="width:600px;height:600px"></div></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 19:30 → 20:00</b> · 0.5 min · <span style="opacity:.6">20-div-trajectory</span></p>
+    <p><b>Say:</b> First handle: the trajectory. We keep the trained model exactly as it is and only change where the particle starts and what we overwrite along the way. No training at all.</p>
+    <p><b>Clicks:</b> none (the pictogram loops by itself).</p>
+    <p><b>Exact / source:</b> the pictogram shows exact trajectories of a 1D two-mode toy (FM.traj1, RK4), time running left to right from noise to data; the highlighted particle skips the first half (dashed) and starts at t = 0.5, which is image-to-image.</p>
+  </aside>
+</section>
+
+<!-- ===== 20b-real-trajectory ===== -->
+<section class="slide s20b" data-min="2">
+  <h2>A real trajectory, on FLUX</h2>
+  <div class="body">
+    <div class="anim" data-anim="s20b-real-trajectory" style="height:660px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 20:00 → 22:00</b> · 2 min · <span style="opacity:.6">20b-real-trajectory</span></p>
+    <p><b>Say:</b> Before we play with the trajectory, let us look at a real one. We ran FLUX.1 [dev] ourselves and saved, at every step, the state x_t and the model's guess of where it will end, x̂₁ = x_t + (1 − t)·v. Look at t = 0.04, after 3 of the 28 steps: the state still looks like pure noise, but the guess already shows the dog, its pose, the light and the trees. The layout is decided in the first few steps; the rest is detail. And FLUX knows it: its shifted schedule puts 13 of its 28 steps below t = 0.2. Keep this in mind: it will explain everything we see on the next slides.</p>
+    <p><b>Clicks:</b> starts with the first state (noise) and the final photo · 1 the film: the 9 states x_t appear left to right · 2 the model's guesses x̂₁ under them (dashed orange = predicted) · 3 highlight t = 0.04: noise above, the whole layout below · 4 the time bar with the 29 schedule times of the 28 steps; dashed lines show where the 9 columns sit on it; the shaded part is t &lt; 0.2.</p>
+    <p><b>Exact / source:</b> our run, 2026-11-22, black-forest-labs/FLUX.1-dev (bf16, 1024², shown at 640 px), our own Euler sampler (matches the official pipeline visually: mean absolute difference 0.45/255), prompt "a photograph of a beagle puppy sitting on green grass, golden hour", seed 0, guidance 3.5 (distilled guidance), 28 steps, default FLUX schedule (exponential time shift, μ = 1.15). Columns = step indices 0, 3, 7, 10, 14, 17, 21, 24, 28, i.e. t = 0, 0.037, 0.095, 0.150, 0.240, 0.329, 0.487, 0.655, 1 (labels rounded as in the file names). Images are the VAE decodes of the latent x_t and of x̂₁ = x_t + (1 − t)·v, with v = −(transformer output) in this deck's convention. The faint square grid in x̂₁ at t = 0.10 and 0.15 is a real property of the early predictions (patches). Schedule (course times): 0, .012, .024, .037, .050, .064, .079, .095, .112, .130, .150, .170, .192, .215, .240, … , .805, .895, 1: 13 of the 28 steps start below t = 0.2 (FLUX-REPORT: "half the steps are spent below t = 0.2"). Why the schedule is shifted: backup slide 16-time-shift.</p>
+  </aside>
+</section>
+
+<!-- ===== 21-img2img ===== -->
+<section class="slide s21" data-min="2.5" data-scripts="assets/js/data/21-img2img-media.js">
+  <h2>Image-to-image: start in the middle</h2>
+  <div class="body">
+    <div class="anim" data-anim="s21-img2img" style="height:660px"></div>
+    <div class="eq sm">$$\XT{\mathbf{x}_{t_0}} = (1-t_0)\,\xn + t_0\,\mathbf{x}_{\text{input}}$$</div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 22:00 → 24:30</b> · 2.5 min · <span style="opacity:.6">21-img2img</span></p>
+    <p><b>Say:</b> To turn a photo into a watercolour, do not start from pure noise. Treat the photo as if it were an image at t = 1, push it back with noise to some time t₀, and run the usual sampler from t₀ to 1 with the new prompt. Here t₀ = 0.095: the start is 90 % noise and you can barely see the dog, but we saw on the previous slide that the layout is decided right there, so the model keeps the pose, the tree and the lawn and repaints everything else as a watercolour. No training, no special model: this is SDEdit, and it is what every "img2img" button does. The paper's own example turns colour strokes into a realistic town with the same recipe.</p>
+    <p><b>Clicks:</b> 1 the photo slides to the middle while noise covers it; the knob on the time bar goes from 1 down to t₀ = 0.095 (the shaded part from 0 to t₀ is skipped) · 2 the prompt appears and the flow runs from t₀ to 1 (21 of the 28 steps): our watercolour, same pose · 3 small: the SDEdit paper's stroke painting and its realistic town (t₀ = 0.5 in this deck's convention).</p>
+    <p><b>Exact / source:</b> our run, 2026-11-22, black-forest-labs/FLUX.1-dev, file E2b_beagle_s0.905_hi_seed1_out: prompt "a watercolor painting of a beagle puppy on green grass", strength s = 0.905, guidance 3.5, seed 1 (seed 0 carried a painted signature and was rejected), 28-step default FLUX schedule; the run starts at the first schedule time ≥ 1 − s, i.e. t₀ = 0.0955, and makes 21 network calls. Input: "Beagle on green grass", Evin Ng, Pexels 8306128 (Pexels licence), centre crop. The noisy tile is computed here: exact pixel arithmetic x_t₀ = (1 − t₀)·ε + t₀·x_input on the 640 px photo with seeded Gaussian ε; the run did the same mix in FLUX's latent space (VAE latents), so the tile shows the noise level, not the model's exact input. The output is revealed by a fade (not the run's intermediate states). Strength: s = 1 − t₀ only for an unshifted schedule; diffusers' FluxImg2ImgPipeline counts strength as a fraction of steps, so its "strength 0.6" starts at t ≈ 0.17. SDEdit: Meng et al. 2021 (arXiv:2108.01073, ICLR 2022), official teaser of sde-image-editing.github.io (= paper Fig. 1), unconditional LSUN model; the paper's t is the noise level, so its t₀ = 0.5 is also 0.5 here.</p>
+  </aside>
+</section>
+
+<!-- ===== 22-strength ===== -->
+<section class="slide ex s22" data-min="1.5">
+  <h2>How far back should we start?</h2>
+  <div class="body">
+    <div class="anim" data-anim="s22-strength" style="height:540px"></div>
+    <p class="one-line">Which start keeps the photo? Which makes a watercolour? Which forgets the dog?</p>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 24:30 → 26:00</b> · 1.5 min · <span style="opacity:.6">22-strength</span></p>
+    <p><b>Say:</b> Same photo, same watercolour prompt, five runs that differ only by where we start. Before the reveal, ask: which start time gives back the photo, which gives a watercolour of this dog, and which forgets the input? Starting at t₀ = 0.17 or 0.13, FLUX gives back a photo with re-drawn details. At 0.095 it is a watercolour with the same pose and framing; at 0.05 a watercolour with a freer pose; at 0 a new puppy on a white page. The surprise is how narrow the switch is: between t₀ = 0.13 and 0.095, two steps of the 28. That is the previous slide again: FLUX decides the content in the first few steps, so a start after them can only touch details.</p>
+    <p><b>Clicks:</b> 1 the five results appear, left to right · 2 what each one is: photo, photo, watercolour with the pose kept, watercolour with a freer pose, a new image · 3 the switch between t₀ = 0.13 and 0.095.</p>
+    <p><b>Exact / source:</b> our run, 2026-11-22, black-forest-labs/FLUX.1-dev, files E2b_beagle_s0.85_out, s0.87_hi_out, s0.905_hi_seed1_out, s0.96_hi_out, s1_out: prompt "a watercolor painting of a beagle puppy on green grass", guidance 3.5, 28-step default FLUX schedule; strength s = 0.85, 0.87, 0.905, 0.96, 1; the run starts at the first schedule time ≥ 1 − s, i.e. t₀ = 0.170, 0.130, 0.0955, 0.050, 0 (17, 19, 21, 24, 28 network calls). So s = 0.85 starts at 0.17, not 0.15. Seed 0, except s = 0.905: seed 1, because seed 0 carried a painted signature (rejected). On the schedule (0, …, .079, .095, .112, .130, …) 0.130 and 0.095 are two steps apart. The run's report: "the jump to painting happens between s = 0.87 (photo) and s = 0.905 (clear watercolour, same pose and framing)"; everything with s ≤ 0.85 stays the same photo. Honest remark: the same recipe on a crude colour sketch ("a house with a red roof") never became a photo at any strength; the middle strengths gave an illustration that keeps the layout. Input: Evin Ng, Pexels 8306128 (Pexels licence).</p>
+  </aside>
+</section>
+
+<!-- ===== 2i-div-inversion ===== -->
+<section class="slide divider" data-section="Inversion" data-min="0.5" data-scripts="assets/js/data/24-inversion-images.js">
+  <div class="dv-left">
+    <div class="dv-num">03</div>
+    <div class="dv-title">Inversion</div>
+    <div class="dv-sub">Run the film backwards, then edit</div>
+    <ol class="course-map" data-auto></ol>
+  </div>
+  <div class="dv-right">
+    <div class="brackets"><div class="anim" data-anim="s2i-picto" data-autoplay style="width:600px;height:600px"></div></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 26:00 → 26:30</b> · 0.5 min · <span style="opacity:.6">2i-div-inversion</span></p>
+    <p><b>Say:</b> Image-to-image and inpainting only ever ran the flow forwards. But sampling is a deterministic ODE, so we can also run it backwards: from a real photo down to "its" noise, and from there forwards again, possibly with a different prompt. That is inversion, and it is the basis of training-free editing on FLUX-type models.</p>
+    <p><b>Clicks:</b> none (the pictogram loops by itself: the photo dissolves into its noise along the upper arc and comes back along the lower arc).</p>
+    <p><b>Exact / source:</b> the travelling frame is x_t = (1 − t)·noise + t·photo computed in the browser, with t the horizontal position (noise at t = 0 on the left, data at t = 1 on the right, as everywhere in this deck); it is a schematic, not the model's real states. Photo: the input of RF-Inversion, Fig. 1(c) (Rout et al. 2024, arXiv:2410.10792, CC BY 4.0).</p>
+  </aside>
+</section>
+
+<!-- ===== 24-inversion ===== -->
+<section class="slide s24" data-min="2">
+  <h2>Run the film backwards</h2>
+  <div class="body">
+    <div class="anim" data-anim="s24-inversion" style="height:720px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 26:30 → 28:30</b> · 2 min · <span style="opacity:.6">24-inversion</span></p>
+    <p><b>Say:</b> Sampling follows a deterministic ODE, so we can follow it the other way: start from the photo at t = 1 and take Euler steps with a minus sign down to t = 0. These are FLUX's real states on our beagle photo, and what comes out at t = 0 looks like noise: its standard deviation is 0.98, real noise has 1. Now run forwards from that noise with the same prompt: we do not get our photo back, we get another beagle in another garden. With guidance it is worse. On a real photo, the full round trip fails; on an image FLUX generated itself it works much better.</p>
+    <p><b>Clicks:</b> 1 the inversion path appears from right to left, t: 1 → 0.74 → 0.50 → 0.26 → 0, ending on the inverted noise · 2 forwards again from that noise: another dog, 12.1 dB · 3 the same round trip with guidance 3.5: 8.6 dB · 4 an image generated by FLUX itself comes back at 21.7 dB.</p>
+    <p><b>Exact / source:</b> our run, 2026-11, FLUX.1 [dev] (bf16, 1024², our own Euler sampler matching FluxPipeline), default shifted schedule, 50 steps, prompt "a photograph of a beagle puppy on green grass", guidance 1 (guidance-distilled embedding, no true CFG), inversion x ← x − Δt·v_θ(x, t_current), 2N = 100 network calls for the round trip. The path frames are the VAE decodes of the real x_t at t = 1.00, 0.74, 0.50, 0.26 (the t = 1 frame is the photo through the VAE); the t = 0 square shows the inverted latent itself (channels 0–2 as RGB, min–max scaled), std 0.978. PSNR is measured against the VAE reconstruction of the photo (beagle_vae.png), not the original JPEG. Round trips (FLUX-REPORT §E4): N = 50, g = 1: 12.06 dB; N = 50, g = 3.5: 8.63 dB; N = 28, g = 1: 13.89 dB; N = 10, g = 1: 15.61 dB. More steps (200) or fp32 do not fix it; the FLUX-generated image: 21.71 dB at N = 50, g = 1. The loss happens in the last stretch (t &lt; 0.04): see the next slide. Better solvers such as RF-Solver (Wang et al. 2024, arXiv:2411.04746) close part of the gap. Photo: "Beagle on green grass", Evin Ng, Pexels 8306128 (Pexels licence). Inverting a deterministic sampler: DDIM inversion (Song, Meng, Ermon 2020, arXiv:2010.02502).</p>
+  </aside>
+</section>
+
+<!-- ===== 24b-inv-vs-img2img ===== -->
+<section class="slide s24b" data-min="2">
+  <h2>Don't go all the way: invert a little</h2>
+  <div class="body">
+    <div class="anim" data-anim="s24b-inv-vs-img2img" style="height:720px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 28:30 → 30:30</b> · 2 min · <span style="opacity:.6">24b-inv-vs-img2img</span></p>
+    <p><b>Say:</b> The full round trip failed, but the inversion path itself is good until the very end. So stop early: invert only down to t₀ = 0.065, the last stretch, then run forwards with the same prompt. Starting from the photo's own state, we get the photo back at 31.8 dB. Image-to-image starts from the same t₀ but with fresh random noise, and gets 14.9 dB: a different dog in a different garden. That is the key point: the inverted noise carries the layout, random noise does not. The chart shows it holds at every start time. And with a new prompt, the inverted start keeps the tree, the lawn and the pose, while image-to-image re-invents the scene.</p>
+    <p><b>Clicks:</b> 1 inversion from t₀ = 0.065, then forwards: 31.8 dB · 2 image-to-image from the same t₀ with random noise: 14.9 dB · 3 the chart, PSNR vs t₀ for both methods (9 start times from 0.041 to 0.501) · 4 new prompt "a photograph of a ginger cat on green grass" from t₀ = 0.10: inversion keeps framing, tree, lawn and pose (a cat head and stripes on the beagle's body); image-to-image draws a new tree, horizon and lawn.</p>
+    <p><b>Exact / source:</b> our run, 2026-11, FLUX.1 [dev], 50-step default shifted schedule, inversion with 50 steps and g = 1 (prompt "a photograph of a beagle puppy on green grass"), shared by all start times. Reconstruction pair: forwards with the same prompt, g = 1, from the actual start t = 0.065 (index 9 of 50), 41 network calls each (plus 50 for the inversion). Image-to-image: x_t₀ = (1 − t₀)·ε + t₀·x₁ with seed 0. PSNR is against the VAE reconstruction of the photo (beagle_vae.png; the photo shown is that reconstruction). Table (FLUX-REPORT §E5), t₀ = .041/.065/.082/.100/.130/.151/.255/.360/.501: inversion 30.0/31.8/32.2/32.4/32.5/33.4/34.2/34.4/34.8 dB; image-to-image 14.0/14.9/15.7/16.8/17.9/18.5/21.2/22.7/24.2 dB. The cat pair: t₀ = 0.10 (actual 0.1001, index 13), guidance 3.5, 37 network calls; the edits themselves are weak (FLUX-REPORT §E5). Same comparison as the Hugging Face diffusion course, unit 4.2 (inverted noise keeps the layout, random noise does not). Photo: Evin Ng, Pexels 8306128.</p>
+  </aside>
+</section>
+
+<!-- ===== 25-edit-inversion ===== -->
+<section class="slide s25" data-min="2" data-scripts="assets/js/data/24-inversion-images.js">
+  <h2>Invert with one prompt, come back with another</h2>
+  <div class="body">
+    <div class="anim" data-anim="s25-edit" style="height:700px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 30:30 → 32:30</b> · 2 min · <span style="opacity:.6">25-edit-inversion</span></p>
+    <p><b>Say:</b> Invert the photo once and keep its noise. Now run forwards from that same noise, but with a different prompt. The noise is not random any more: it remembers where the cat is, how big it is, where the box is. So "sleeping cat", "origami cat" and "tiger" all come out in the same pose and the same framing; only what the prompt talks about changes. Start from a fresh random noise instead and you get a new cat in a new pose. That is the whole idea of inversion-based editing.</p>
+    <p><b>Clicks:</b> 1 the photo runs backwards into its noise · 2 from that noise, forwards with "sleeping cat" · 3 the same noise with "origami cat" and "tiger" · 4 dashed guides: ear tips and the top of the box are at the same height in the photo and in all three edits.</p>
+    <p><b>Exact / source:</b> RF-Inversion (Rout, Chen, Ruiz, Caramanis, Shakkottai, Chu, arXiv:2410.10792, Oct 2024, ICLR 2025), Fig. 1(c), on FLUX, CC BY 4.0; prompts as printed in the figure ("sleeping cat", "origami cat", "tiger"; the caption cites "a photo of a cat in origmai style" [sic]). It needs no text description of the input: the inversion runs the field of the empty prompt. It is not a plain Euler inversion: the backward ODE is pulled towards a Gaussian sample (γ) so the noise stays editable, and the forward ODE is pulled towards the original image with a "controller guidance" η, which "balances faithfulness and editability". No training, no optimisation. The paper uses t = 0 for the image and t = 1 for noise; drawn here in this deck's convention (noise t = 0). The noise square and the travelling frames are exact pixel mixes computed in the browser: a schematic, not the model's latents. Same idea as DDIM inversion editing in the Hugging Face Diffusion Course, Unit 4 "DDIM Inversion" (https://huggingface.co/learn/diffusion-course/unit4/2): noise-then-denoise changes too much or too little, inversion changes only what the new prompt asks for.</p>
+  </aside>
+</section>
+
+<!-- ===== 25b-compare ===== -->
+<section class="slide s25b" data-min="2">
+  <h2>Same edit, five methods</h2>
+  <div class="body">
+    <div class="anim" data-anim="s25b-compare" style="height:700px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 32:30 → 34:30</b> · 2 min · <span style="opacity:.6">25b-compare</span></p>
+    <p><b>Say:</b> One photo, one edit, tiger to lion, the same model for everyone: FLUX.1 [dev]. Image-to-image changes the animal but also its pose, and keeps a tiger face. Plain ODE inversion drifts: tiger stripes on the face, the pond is different. RF-Inversion keeps the scene but gives a lioness with a tiger face. RF-Edit gets a real lion, but standing in a new pose. FlowEdit (Kulikov et al. 2024: it edits without going back to noise, by following the difference between the velocities under the two prompts) gets a maned lion in the tiger's pose and the same pond. These verdicts are one example, read by eye; the paper backs them with metrics on 250+ edits.</p>
+    <p><b>Clicks:</b> 1 image-to-image (SDEdit, strength 0.75) · 2 ODE inversion · 3 RF-Inversion and RF-Edit · 4 FlowEdit. Each result flies out of the source.</p>
+    <p><b>Exact / source:</b> all six images from the FlowEdit project page, "Comparisons", FLUX tab (https://matankleiner.github.io/flowedit/; Kulikov, Kleiner, Huberman-Spiegelglas, Michaeli, arXiv:2412.08629, 2024; ICCV 2025), run by the FlowEdit authors; source prompt "A large tiger standing in a swamp", target "A large lion standing in a swamp". ODE inversion there inverts only n_max = 24 of 28 steps (Table S2), not all the way to pure noise. RF-Inversion: 28 steps, stopping time 6, η = 0.9 (Table S3). RF-Edit (Wang et al. 2024, arXiv:2411.04746) also re-injects the self-attention values stored during inversion. Verdicts are our reading of these images (FACTS r-inversion).</p>
+  </aside>
+</section>
+
+<!-- ===== 26-limits ===== -->
+<section class="slide s26" data-min="1">
+  <h2>Training-free, but fragile</h2>
+  <div class="body">
+    <div class="anim" data-anim="s26-limits" style="height:700px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 34:30 → 35:30</b> · 1 min · <span style="opacity:.6">26-limits</span></p>
+    <p><b>Say:</b> Everything in this part works with the model as it is, and these are the places where it broke on our own photo. Running the film all the way back to noise and forward again gives another dog. Editing without inversion, asking for a beagle in the snow, gives a light frost on the lawn: the photo pulls harder than the prompt. And image-to-image is a switch, not a dial: one notch gives the same photo, the next a painting. The network was never told what we want. So: tell it.</p>
+    <p><b>Clicks:</b> 1 full inversion round trip: a different dog · 2 FlowEdit with "… covered in snow": only a light frost · 3 image-to-image with the watercolour prompt: still a photo at t₀ = 0.13, a watercolour at t₀ = 0.095 · 4 the hand-over to part 04.</p>
+    <p><b>Exact / source:</b> All three are our runs on FLUX.1 [dev] (FLUX-REPORT, FLUX-MANIFEST), input "Beagle on green grass", Evin Ng, Pexels 8306128 (Pexels licence). (1) §E4: Euler inversion to t = 0 and back, 28 steps, guidance 1, prompt "a photograph of a beagle puppy on green grass", 56 network calls; PSNR 13.9 dB against the VAE-encoded photo; with guidance 3.5 it is worse (8.6 dB at 50 steps), and more steps or fp32 do not fix it; a FLUX-generated image comes back at 21.7 dB, so real photos are the hard case for this distilled model. (2) §E6: FlowEdit (Kulikov et al. 2024, official code), source prompt "a photograph of a beagle puppy on green grass", target "a photograph of a beagle puppy on green grass covered in snow", T_steps 28, n_max 24, source guidance 1.5, target guidance 5.5, seed 10, 48 network calls; report: "only a light frost on the lawn and a whiter background" (the same method gave a clean cat and a red scarf on this photo). (3) §E2b: prompt "a watercolor painting of a beagle puppy on green grass", guidance 3.5, 28 steps; s = 0.87 starts at t₀ = 0.13 (19 calls, seed 0): still a photo; s = 0.905 starts at t₀ = 0.095 (21 calls, seed 1, because seed 0 carried a painted signature): watercolour, pose kept. The two panels therefore differ in seed as well as in t₀. Null-text inversion (Mokady et al. 2022, arXiv:2211.09794) is one published fix for the guidance problem of (1); an in-context editing model (part 04) for (2).</p>
+  </aside>
+</section>
+
+<!-- ===== 30-div-input ===== -->
+<section class="slide divider" data-section="The input" data-min="0.5">
+  <div class="dv-left">
+    <div class="dv-num">04</div>
+    <div class="dv-title">The input</div>
+    <div class="dv-sub">Show the network what you want</div>
+    <ol class="course-map" data-auto></ol>
+  </div>
+  <div class="dv-right">
+    <div class="brackets"><div class="anim" data-anim="s30-input" data-autoplay style="width:600px;height:600px"></div></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 35:30 → 36:00</b> · 0.5 min · <span style="opacity:.6">30-div-input</span></p>
+    <p><b>Say:</b> The trajectory tricks never told the network what we wanted. Now we do: we give the network an extra input (a mask, a small image, an edge map, a reference image) and train it to use it. It costs a training run, but the model then knows the task.</p>
+    <p><b>Clicks:</b> none (the pictogram loops by itself: a second input slides in next to the noisy image x_t and feeds the same network box).</p>
+    <p><b>Exact / source:</b> the noisy image is x_t = 0.4·noise + 0.6·cat computed in the browser (cat photo, CC0); the second input is the same cat with a grey hole (a masked image, as on slide 32). Pictogram, no data.</p>
+  </aside>
+</section>
+
+<!-- ===== 31-extra-input ===== -->
+<section class="slide s31x" data-min="2">
+  <h2>Show the condition to the network</h2>
+  <div class="body">
+    <div class="anim" data-anim="s31-extra" style="height:660px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 36:00 → 38:00</b> · 2 min · <span style="opacity:.6">31-extra-input</span></p>
+    <p><b>Say:</b> Trajectory tricks never told the network what we want. The direct way: give the extra information to v_θ as one more input and train it. There are only two ways to feed it in. If the condition is an image on the same grid as x_t, glue it on as extra channels. Otherwise (or in Transformers generally) turn it into tokens and append them to the sequence. Training does not change: same flow-matching regression, the data are now pairs (image, condition).</p>
+    <p><b>Clicks:</b> 1 channels: an image-shaped condition y (here an edge map of the cat) slides onto x_t; the input becomes H × W × (C + C_y) and only the first layer of the network grows · 2 tokens: x_t is cut into tokens, y into its own tokens, appended at the end of the same sequence; attention lets every image token read them · 3 the loss: the same regression, y is one more argument.</p>
+    <p><b>Exact / source:</b> x_t = 0.6·noise + 0.4·cat computed in the browser (same noise as lecture 1); the output shown is the exact target x₁ − x₀ (×0.35, dashed = predicted); y = Canny edge map of the cat (run 2026-11-21, LAB.md, cat_edges.png); token counts are drawn small for legibility. Channels in practice: SD inpainting (+5 channels), SR3 (upsampled low-res image concatenated), FLUX.1 Canny/Depth [dev] (in_channels 128 = 2 × 64), SD3 paper App. D (editing by channel concatenation). Tokens: FLUX.1 Kontext (context tokens appended to the image sequence), FLUX.1 Redux (image tokens appended to the T5 tokens), OminiControl. The Kontext paper (arXiv:2506.15742, Sec. 3) tried channel concatenation and found it worse in initial experiments. Loss: Kontext Eq. 3 is the same regression (written there in the opposite time convention).</p>
+  </aside>
+</section>
+
+<!-- ===== 32-inpaint-native ===== -->
+<section class="slide s32x" data-min="2.5">
+  <h2>A model trained to inpaint</h2>
+  <div class="body">
+    <div class="anim" data-anim="s32-inpaint" style="height:660px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 38:00 → 40:30</b> · 2.5 min · <span style="opacity:.6">32-inpaint-native</span></p>
+    <p><b>Say:</b> Same network, two extra inputs: the mask (where to paint) and the image with the hole blanked out (what we keep). They are glued onto x_t as channels. To train it, take ordinary images, draw a random mask on each, and use the usual flow-matching loss on the whole image. The model learns to make the fill agree with what is around it, which simply pasting the known pixels back at every sampling step (the training-free trick, RePaint, Lugmayr et al. 2022) does not guarantee.</p>
+    <p><b>Clicks:</b> 1 mask and masked image join x_t as extra channels: in Stable Diffusion inpainting the network input has 4 (noisy latent) + 1 (mask) + 4 (latent of the masked image) = 9 channels · 2 training: a clean image, then three random masks in turn (a box, everything, a blob); SD inpainting generates synthetic masks and masks everything in 25% of the cases · 3 official sample of SD-XL Inpainting 0.1: the dog under the magenta mask becomes "a tiger sitting on a park bench", the rest of the photo is kept.</p>
+    <p><b>Exact / source:</b> mask and masked image computed in the browser from the cat (CC0); x_t and output as on the previous slide. SD inpainting (sd-legacy/stable-diffusion-inpainting card): 5 extra input channels, zero-initialised after restoring the normal checkpoint, synthetic masks, 25% "mask everything", 440k steps at 512². SD-XL Inpainting 0.1 (diffusers team, card): same 5 channels, UNet in_channels 9, 40k steps at 1024². Flow-model version: FLUX.1 Fill [dev] (BFL, 12B): in_channels 384 = 64 noisy latent + 64 masked-image latent + 256 mask (folded 8 × 8, packed 2 × 2), official code; its training masks are not described. Sample: MEDIA.md (image and mask from the CompVis latent-diffusion repo, magenta overlay ours; output from the SD-XL Inpainting card).</p>
+  </aside>
+</section>
+
+<!-- ===== 33-superres ===== -->
+<section class="slide s33x" data-min="2.5">
+  <h2>Super-resolution: the condition is a small image</h2>
+  <div class="body">
+    <div class="anim" data-anim="s33-superres" style="height:660px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 40:30 → 43:00</b> · 2.5 min · <span style="opacity:.6">33-superres</span></p>
+    <p><b>Say:</b> Same recipe again. The condition is now a small image: upsample it to the target size and glue it onto x_t as channels; train on pairs (downsampled image, original image) with the usual loss. The flow then invents the missing detail. Important: the small image does not determine the details; many sharp images shrink to the same small one, so a generative model samples one of them, and another seed gives another one. Super-resolution models are used as the second stage of cascades and as upscalers.</p>
+    <p><b>Clicks:</b> 1 the small image is upsampled and stacked onto x_t (SR3: bicubic upsampling, concatenated along channels; 3 + 3 channels in pixel space) · 2 a sharp result, from our run · 3 a second seed: same layout, different eyes, stripes, mouth and nose · 4 a real super-resolution model, SR3 (64 × 64 → 256 × 256 on ImageNet).</p>
+    <p><b>Exact / source:</b> small image: the cat box-downsampled to 32 × 32 (run 2026-11-21, LAB.md, cat_lr32.png). Results: honest stand-in, NOT a super-resolution model: the 32 × 32 image bicubic-upsampled to 256, encoded, then image-to-image with SiT-XL/2 (strength 0.5, 16 steps, class 281, w = 4), noise seeds 0 and 1 (LAB.md §7); both are sharper than the input, keep the layout, differ in the details and are still a bit soft. SR3: Saharia et al. 2021, arXiv:2104.07636 ("we up-sample the low-resolution image to the target resolution using bicubic interpolation. The result is concatenated with y_t along the channel dimension"; FiLM conditioning gave similar quality). Cascades: Ho et al. 2021, arXiv:2106.15282 (noising the low-res condition, "conditioning augmentation", is crucial). Latent version: Stable Diffusion x4 upscaler, UNet in_channels 7 (our reading: 4 latent + 3 RGB of the low-res image) with a noise_level input. Pair: MEDIA.md (SR3 project page, Fig. 3).</p>
+  </aside>
+</section>
+
+<!-- ===== 34-controlnet ===== -->
+<section class="slide s34" data-min="3.5">
+  <h2>ControlNet: a trainable copy guides a frozen model</h2>
+  <div class="body">
+    <div class="anim" data-anim="s34-controlnet" style="height:660px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 43:00 → 46:30</b> · 3.5 min · <span style="opacity:.6">34-controlnet</span></p>
+    <p><b>Say:</b> We have a big model that took weeks to train, and we want it to follow an edge map. ControlNet does not touch it: it freezes the whole model, copies its first blocks, and only trains the copy. The copy sees the same noisy input plus the control map, and adds its outputs back into the frozen blocks. The links are zero-initialised, so on the first training step the copy adds exactly nothing and the model behaves as before; training then slowly learns to steer it.</p>
+    <p><b>Clicks:</b> 1 the model is frozen (lock); a trainable copy of its first blocks slides out · 2 the edge map of our cat enters the copy only · 3 each copy block adds a residual into the frozen lane ("+" nodes) · 4 zero-init: the residuals start at 0 and grow during training.</p>
+    <p><b>Exact / source:</b> Zhang, Rao, Agrawala, "Adding Conditional Control to Text-to-Image Diffusion Models", arXiv:2302.05543 (ICCV 2023). In their notation y_c = F(x; Θ) + Z(F(x + Z(c; Θ_z1); Θ_c); Θ_z2), where the "zero convolutions" Z are 1 × 1 convolutions with weight and bias initialised to 0, so y_c = y at the first step. For Stable Diffusion the copy is the 12 encoding blocks and the middle block, added to the 12 skip connections and the middle block; training cost about 23% more GPU memory and 34% more time per iteration; works with fewer than 50k and more than 1M pairs. DiT-era versions (diffusers FluxControlNetModel) copy the first 4 double-stream and 10 single-stream FLUX blocks, with zero-initialised linear layers; SD3 ControlNet follows the same pattern. The drawing shows 4 frozen and 3 copied blocks (schematic). The edge map is a real Canny map of the lecture cat (run 2026-11-21, LAB.md); x_t is exact pixel arithmetic at t = 0.5. Next: BFL's own FLUX.1 Canny/Depth models are not ControlNets (next slide), and newer models take the control as tokens.</p>
+  </aside>
+</section>
+
+<!-- ===== 35-control-gallery ===== -->
+<section class="slide s35" data-min="1.5">
+  <h2>Edges, depth: same idea</h2>
+  <div class="body">
+    <div class="anim" data-anim="s35-control-gallery" style="height:590px"></div>
+    <p class="one-line muted fragment">Here the map enters as extra channels; a ControlNet gets the same result as an add-on</p>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 46:30 → 48:00</b> · 1.5 min · <span style="opacity:.6">35-control-gallery</span></p>
+    <p><b>Say:</b> Two official examples from Black Forest Labs: an edge map becomes an owl, a depth map becomes a burrow full of small creatures. The layout comes from the map, everything else (materials, colours, style) from the model and the prompt. One honest detail: these two FLUX.1 models are not ControlNets; they take the map as extra input channels, exactly the inpainting recipe of a few slides ago. A ControlNet on a frozen FLUX gets the same kind of result as an add-on.</p>
+    <p><b>Clicks:</b> 0 edges → image (FLUX.1 Canny [dev]) · 1 depth → image (FLUX.1 Depth [dev]); the image sweeps in over its map · 2 the honest line: these models take the map as extra channels.</p>
+    <p><b>Exact / source:</b> official samples, https://github.com/black-forest-labs/flux/blob/main/docs/structural-conditioning.md (MEDIA.md; prompts not given). FLUX.1 Canny [dev] and Depth [dev] are full 12-billion-parameter rectified-flow transformers with in_channels = 128 = 64 noisy + 64 control latent channels: the edge or depth image is encoded by the same autoencoder and concatenated on channels (src/flux/sampling.py, prepare_control). BFL also ships "[dev] LoRA" versions, a LoRA extracted from these models and applied to FLUX.1 [dev] (rank 128 by default; flux1-canny-dev-lora.safetensors is 1.24 GB). The ControlNet paper (arXiv:2302.05543, Fig. 7) lists sketch, normal map, depth map, Canny edge, M-LSD line, HED edge, ADE20k segmentation and human pose as controls. The sweep is a visual effect.</p>
+  </aside>
+</section>
+
+<!-- ===== 36-reference ===== -->
+<section class="slide s36" data-min="2">
+  <h2>A reference image as tokens</h2>
+  <div class="body">
+    <div class="anim" data-anim="s36-reference" style="height:680px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 48:00 → 50:00</b> · 2 min · <span style="opacity:.6">36-reference</span></p>
+    <p><b>Say:</b> Sometimes words are not enough: we want "this robot", or "this style". FLUX.1 Redux encodes the reference picture with a frozen image encoder, projects it to the width of the text tokens, and simply appends these tokens to the text sequence. For the model they are just more prompt: the image tokens read them with the same joint attention. Only the small projection is trained.</p>
+    <p><b>Clicks:</b> 1 the reference image → frozen image encoder → trained projection → tokens appended after the text tokens (the sequence grows) · 2 the image tokens attend to text and reference tokens alike · 3 the official output: a variation of the reference robot.</p>
+    <p><b>Exact / source:</b> FLUX.1 Redux [dev] (Black Forest Labs, 2024; card: "an adapter for all FLUX.1 base models for image variation generation"). Official code: SigLIP (google/siglip-so400m-patch14-384, width 1152) → redux_up (1152 → 3·4096) → redux_down (→ 4096), then txt = cat(txt, img_cond) in prepare_redux (src/flux/modules/image_embedders.py, src/flux/sampling.py). ⚠ About 27 × 27 = 729 image tokens for a 384-pixel SigLIP with patch 14 (our arithmetic, not stated); parameter count not stated. The drawing shows 4 + 4 + 6 tokens; arc widths are illustrative. The open [dev] adapter takes no text (card), so the official sample is a pure variation. History: IP-Adapter (Ye et al., Tencent AI Lab, arXiv:2308.06721, 2023) did this in the U-Net era with a decoupled cross-attention: a global CLIP image embedding projected to 4 tokens, read by a new image cross-attention layer next to each of the 16 text cross-attention layers of SD 1.5, 22M trained parameters, weight λ (λ = 0 gives back the original model). OminiControl (arXiv:2411.15098) instead encodes a subject image with the VAE and adds its tokens to the image stream with a position offset (the yellow clock example in MEDIA.md): the bridge to the next slide.</p>
+  </aside>
+</section>
+
+<!-- ===== 37-in-context ===== -->
+<section class="slide s37" data-min="3.5">
+  <h2>In-context editing: the source image joins the sequence</h2>
+  <div class="body">
+    <div class="anim" data-anim="s37-in-context" style="height:690px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 50:00 → 53:30</b> · 3.5 min · <span style="opacity:.6">37-in-context</span></p>
+    <p><b>Say:</b> This is how today's editing models work, and it needs nothing new. Take the MMDiT sequence: text tokens, noisy image tokens. Encode the source image with the same autoencoder and append its clean tokens to the sequence, with a position offset so the model can tell "the image I am making" from "the image I was given". Joint attention does the rest: every noisy token can look at the source, and copy what the instruction does not ask to change. Train on millions of (source, instruction, target) triplets with the usual flow-matching loss, and one model edits, restyles, removes and adds.</p>
+    <p><b>Clicks:</b> 1 the source picture goes through the same frozen autoencoder; its patches fly into the sequence after the noisy tokens; positions (0, h, w) for the target, (1, h, w) for the source · 2 one joint attention over the three groups (dots both ways) · 3 after the sampling steps, the noisy tokens have become the edited image (official FLUX.1 Kontext sample, instruction "change the vase base color to black") · 4 the same recipe in Qwen-Image-Edit (official sample, instruction as shown).</p>
+    <p><b>Exact / source:</b> FLUX.1 Kontext, Black Forest Labs, arXiv:2506.15742 (Jun 2025): "Images are encoded into latent tokens by the frozen FLUX auto-encoder. These context image tokens y are then appended to the image tokens x"; 3D RoPE with target (0, h, w) and context (i, h, w), "a virtual time step that cleanly separates the context and target blocks"; the official code puts the context tokens after the noisy ones ([text | noisy | context]) and gives them the same timestep modulation, with full attention (no mask). Trained from a FLUX.1 text-to-image checkpoint on "millions of relational pairs"; channel-wise concatenation was tried and found worse. [dev]: 12B, guidance-distilled; default 30 steps; 3–5 s for a 1024 × 1024 image. In this deck's convention t = 1 is data (the paper uses t = 0 for data). Qwen-Image-Edit (Alibaba, Aug 2025, Apache-2.0, built on the 20B Qwen-Image) feeds the input image both to Qwen2.5-VL (into the text stream) and to the VAE, whose latent is "concatenated with the noised image latent along the sequence dimension"; MSRoPE gets an extra frame dimension (arXiv:2508.02324). FLUX.2 does the same with several references (time offsets 10, 20, …). Token counts (4 + 6 + 6) are schematic; source tokens are real patches of the picture; noisy tokens are seeded noise; arc widths illustrative. The cost: the image part of the sequence is twice as long, at every step. Next slide.</p>
+  </aside>
+</section>
+
+<!-- ===== 38-kv-cache ===== -->
+<section class="slide" data-min="3.5" data-scripts="assets/js/data/14-attention-matrix-grid.js">
+  <h2>The condition never changes: cache its keys and values</h2>
+  <div class="body">
+    <div class="anim" data-anim="s38-kv" style="height:680px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 53:30 → 57:00</b> · 3.5 min · <span style="opacity:.6">38-kv-cache</span></p>
+    <p><b>Say:</b> The matrix of slide 14 with a third group: the reference (source) image of in-context editing. Over the 30 sampling steps only the noisy image changes; the prompt and the reference are fixed. Yet with full joint attention the reference rows read the noisy tokens and are modulated by the current t, so their outputs, and their keys and values in every layer, change at every step: nothing can be reused. Train the model one-way (reference tokens attend only to themselves) and give the reference a fixed time (clean data): then its keys and values are the same at every step. Compute them once at step 1, store them, and at later steps run only the text and noisy tokens, reading the reference keys and values from the cache in every attention layer. It is the KV cache of a language model, reused across sampling steps instead of across generated tokens.</p>
+    <p><b>Clicks:</b> 1 the reference rows read the text and noisy columns (red frames): their outputs change at every step · 2 one-way mask (hatched blocks) and fixed time t = 1 for the reference: its outputs stop changing, but are still recomputed 30 times · 3 step 1 stores the reference keys and values in the cache; steps 2…30 skip the reference rows and feed the reference columns from the cache · 4 the cost.</p>
+    <p><b>Exact / source:</b> <i>What is cached:</i> the keys and values of the reference tokens, in every attention layer; the text is not cached (it reads the noisy tokens, so it is recomputed). <i>Valid only if</i> the cached tokens (a) never attend to the noisy tokens, directly or through other tokens, and (b) do not depend on the current t. SD3, FLUX.1 and FLUX.1 Kontext as released satisfy neither (in Kontext the context tokens get the current-t modulation and full attention); OminiControl2 reports that reusing the cache on a model trained with full attention "produced unsatisfactory results". <i>Trained for it:</i> FLUX.2 [klein] 9B KV (Black Forest Labs, 2026; code: "reference tokens only attend to themselves", <code>ref_fixed_timestep = 0.0</code> in FLUX's convention = t = 1 here; official doc: 1.21× (1 reference, 1440² output) to 2.66× (4 references, 512²) faster, 1.40× for one 1024² reference and output, 4 steps); OminiControl2 (Tan et al., arXiv:2503.08280: asymmetric attention, conditional overhead cut by over 90%); EasyControl (Zhang et al., arXiv:2503.07027: causal conditional attention; 1024², 25 steps: 22.4 s → 16.3 s from the cache alone). <i>Cost bars:</i> our estimate, not a measurement: FLUX.1 Kontext [dev] sizes (57 blocks, d = 3072; 512 text + 4096 noisy + 4096 reference tokens, 1024², 30 steps = Kontext's default), linear layers ≈ 12·d² per token per block and attention 2·d per query-key pair, embedders, VAE and text encoder excluded: 165.4 TFLOP per step without cache, 87.6 with (152.2 for step 1), 4963 vs 2692 TFLOP over 30 steps = 1.84× (≈ 1.59× with 4 steps). Attention is only ≈ 32% of a full step: most of the saving is skipping the reference tokens' projections and MLPs. Cache size ≈ 2.7 GiB in bf16. Kontext itself cannot use this cache: the estimate is for a model of its size trained one-way (script <code>_tools/media/kv_cost.py</code>). <i>Text in PRX (Photoroom):</i> text tokens are never updated and get no timestep modulation, so their keys and values are projected once at inference and reused at every step (PRX blog part 1, 13 Nov 2025; diffusers <code>transformer_prx.py</code>); the same holds for text keys and values in cross-attention models (LDM, arXiv:2112.10752; our deduction). Check: PRX blog part 2 describes the baseline as single-stream with global attention over image and text tokens, which reads differently.</p>
+  </aside>
+</section>
+
+<!-- ===== 38b-edit-data ===== -->
+<section class="slide s38b" data-min="3">
+  <h2>Where do editing pairs come from?</h2>
+  <div class="body">
+    <div class="anim" data-anim="s38b-edit-data" style="height:700px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 57:00 → 60:00</b> · 3 min · <span style="opacity:.6">38b-edit-data</span></p>
+    <p><b>Say:</b> The model on the last slides is simple. The data is the hard part. An editing model learns from triplets: a source image, an instruction and a target image. Nobody can photograph millions of "before" and "after" pictures by hand, so every big dataset is built automatically. Here are four tricks, and most datasets combine them. The direction can be flipped, too: photo → edges is "extract the edges", low-resolution → photo is super-resolution, masked → photo is inpainting. Any degradation you can compute gives free pairs.</p>
+    <p><b>Clicks:</b> 1 compute the condition from any photo (edges, depth slide out of the photo); the training pair runs condition → photo: this is how ControlNet got 3M pairs · 2 two frames of one video, 3 s apart: the target is a real photo with a real motion (InstructMove, 6M pairs) · 3 the same noise under two prompts: here our partial-inversion edit; InstructPix2Pix made 454,445 pairs this way · 4 a vision-language model looks at the two frames and writes the instruction (the real one for this pair).</p>
+    <p><b>Exact / source:</b> Top: our beagle photo (Evin Ng, Pexels 8306128) and our FlowEdit result (official FlowEdit code on FLUX.1 [dev]: an editing method without inversion, Kulikov et al. 2024; its method slide was removed from the deck); the instruction is ours, written from the two prompts. ControlNet (Zhang et al., ICCV 2023, supplementary): "a Canny edge detector (with random thresholds) to obtain 3M edge-image-caption pairs from the internet"; HED and depth (MiDaS) 3M each. Our edges: OpenCV Canny 100/200 on the 640 px photo; our depth: Depth Anything V2 Small (Apache-2.0), white = near. InstructMove (Cao, Zhang, Zheng, Xia; U. Tokyo + Adobe; CVPR 2025, arXiv:2412.12087): internet videos, two frames 3 s apart, RAFT optical flow keeps moderate motion, an occlusion mask drops large background changes, an MLLM (GPT-4o or Pixtral-12B) writes an instruction of fewer than 20 words starting with a verb; 6M pairs; enables pose, rearrangement and viewpoint edits that synthetic data cannot give. The bird is a training triplet from their Fig. 3(c), instruction "Rotate the bird to the left and make its tail visible." (arXiv licence, cropped by us). InstructPix2Pix (Brooks, Holynski, Efros, CVPR 2023, arXiv:2211.09800): GPT-3 fine-tuned on 700 human-written examples writes (caption, instruction, edited caption); Stable Diffusion + Prompt-to-Prompt renders both captions from the same seed with shared attention; 454,445 examples. Our pair in column 3 is not Prompt-to-Prompt: it is our inversion edit at t₀ = 0.10 (slide 25), which also starts both images from the same noise.</p>
+  </aside>
+</section>
+
+<!-- ===== 38c-edit-filter ===== -->
+<section class="slide s38c" data-min="2">
+  <h2>Keep only the good ones</h2>
+  <div class="body">
+    <div class="anim" data-anim="s38c-edit-filter" style="height:700px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 60:00 → 62:00</b> · 2 min · <span style="opacity:.6">38c-edit-filter</span></p>
+    <p><b>Say:</b> Generating pairs is cheap; generating good pairs is not. Here are six pairs from our own runs earlier in this lecture. Three are what we want: the instruction is followed and everything else stays. Three are failures you have already seen: a pasted patch, burnt colours, and a new puppy that is not our dog. Train on those and the model learns to fail the same way. So every dataset ends with a judge, first CLIP scores, now a vision-language model, and the judge throws most pairs away.</p>
+    <p><b>Clicks:</b> 1 the judge keeps three pairs (green: follows the instruction, same scene) · 2 it rejects three, each for a visible reason (red), and they fade · 3 InstructPix2Pix: CLIP filters, 313,010 of 451,990 · 4 OmniEdit: GPT-4o scores, 1.22M kept of 5.2M: most generated pairs are thrown away.</p>
+    <p><b>Exact / source:</b> All six results are our runs on the beagle photo (Evin Ng, Pexels 8306128), FLUX.1 [dev]: FlowEdit cat and scarf (official FlowEdit code, Kulikov et al. 2024; method slide removed), inversion edit from t₀ = 0.10 (slide 25), plain blend inpainting (paste the noised photo back outside the mask at every step), RePaint j = 10, r = 3 (Lugmayr et al. 2022; both training-free, not taught in this version of the deck), image-to-image from t₀ = 0, i.e. strength 1 (slide 22). The instructions are ours, written from our target prompts; the verdicts are ours too (no VLM was run here): illustrative. InstructPix2Pix (Brooks, Holynski, Efros, CVPR 2023, arXiv:2211.09800): image-image CLIP ≥ 0.75, image-caption CLIP ≥ 0.2, directional CLIP ≥ 0.2; each caption pair generated 100 times (released version), sorted by directional CLIP, up to 4 kept; 454,445 examples, released after an NSFW filter as 451,990 (random sample) and 313,010 (CLIP-filtered) (repo README). OmniEdit (Wei et al., TIGER-Lab, ICLR 2025, arXiv:2411.07199): pairs from 7 specialist models, scored by GPT-4o (distilled into a smaller model) instead of CLIP; App. Table 4: 5.2M → 1.22M kept (o-score ≥ 9); released as OmniEdit-Filtered-1.2M (1,202,797 examples, MIT). Bars are drawn to scale (313,010 / 451,990 ≈ 69 %, 1.22 / 5.2 ≈ 23 %, our arithmetic).</p>
+  </aside>
+</section>
+
+<!-- ===== 38e-edit-eval ===== -->
+<section class="slide s38e" data-min="2.5">
+  <h2>How do we score an edit?</h2>
+  <div class="body">
+    <div class="anim" data-anim="s38e-edit-eval" style="height:700px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 62:00 → 64:30</b> · 2.5 min · <span style="opacity:.6">38e-edit-eval</span></p>
+    <p><b>Say:</b> A judge needs a score. Here are four answers to "turn the dog into a ginger cat", all from our runs. An edit must do two things: keep the rest, and follow the instruction. The classic metrics measure each axis, and each can be fooled: doing nothing is perfect on the first, and the blend with its pasted patch wins the second. So benchmarks now ask a vision-language model, which writes a reason, and still check with people. Score both axes, and look at the images.</p>
+    <p><b>Clicks:</b> 1 "kept the rest?": DINO similarity to the source (and pixel L1): doing nothing scores 1.00, a perfect score for a useless edit · 2 "followed it?": CLIP direction is the cosine between how the image moved and how the caption moved in CLIP space (the angle drawn is the blend's, arccos 0.48 ≈ 61°; lengths are arbitrary); the blend wins with 0.48 · 3 neither number sees the green patch (ringed): a VLM judge scores SC and PQ from 0 to 10 with a written reason, O = √(SC·PQ); the bubble is our own made-up judgment, no VLM was run · 4 the last word goes to people: GEdit-Bench also ran a user study with 55 participants.</p>
+    <p><b>Exact / source:</b> Our measurements (2026-11-23, <code>_tools/edit_scores.py</code>, EDIT-SCORES.json): source = VAE reconstruction of the beagle (photo Evin Ng, Pexels 8306128), captions "a photograph of a beagle puppy on green grass" → "a photograph of a ginger cat on green grass"; CLIP ViT-L/14 (openai), DINOv2-small (CLS), L1 on 512² RGB in [0, 1]. All candidates: our runs on FLUX.1 [dev]. Full table (L1 ↓ · CLIP-I ↑ · DINO ↑ · CLIP-T ↑ · CLIP-dir ↑): do nothing 0.000 · 1.000 · 1.000 · 0.168 · undefined (no change); FlowEdit cat (E6) 0.074 · 0.814 · 0.318 · 0.263 · 0.400; inversion cat t₀ = 0.10 (E5) 0.051 · 0.812 · 0.414 · 0.246 · 0.343; img2img cat t₀ = 0.10 (E5) 0.125 · 0.729 · 0.159 · 0.238 · 0.307; blend cat, pasted patch (E3a seed 0; its prompt says "sitting on green grass") 0.078 · 0.835 · 0.122 · 0.297 · 0.480; RePaint cat (E3b seed 1) 0.088 · 0.758 · 0.157 · 0.270 · 0.376. The blend has the best CLIP direction and CLIP-T: these metrics do not see artifacts. L1, L2, CLIP-I, DINO and CLIP-T are the metrics of the MagicBrush (Zhang et al., NeurIPS 2023 D&amp;B, arXiv:2306.10012) and Emu Edit test sets; SmartEdit (Huang et al., arXiv:2312.06739, appendix) shows L1, CLIP-I and DINO can be unreliable: a model that tends to retain the original image scores better on them. CLIP directional similarity: InstructPix2Pix (Brooks et al. 2023, §4), from StyleGAN-NADA: cos(E_img(output) − E_img(source), E_txt(target caption) − E_txt(source caption)). VIEScore (Ku et al., ACL 2024, arXiv:2312.14867): an MLLM returns a rationale and scores 0–10; SC = semantic consistency (instruction followed, rest preserved; sees inputs and output), PQ = perceptual quality (naturalness, artifacts; sees the output only); O = √(SC·PQ) as used by GEdit-Bench. GEdit-Bench (Step1X-Edit, StepFun, arXiv:2504.17761 §4): over 1,000 real user editing requests collected from the Internet (e.g. Reddit), 606 test examples, 11 categories, each with an English and a Chinese instruction, de-identified; scored with VIEScore by GPT-4.1 (G_SC, G_PQ, G_O) and Qwen2.5-VL-72B (the text also says GPT-4o; the tables say GPT-4.1); plus a user study with 55 participants. Bars drawn to scale on [0, 1].</p>
+  </aside>
+</section>
+
+<!-- ===== 38d-quiz-act-two ===== -->
+<section class="slide ex" data-min="3">
+  <h2>How would you train Act-Two?</h2>
+  <div class="body">
+    <div class="anim" data-anim="s38d-act-two" style="height:680px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 64:30 → 67:30</b> · 3 min · <span style="opacity:.6">38d-quiz-act-two</span></p>
+    <p><b>Say:</b> Runway's Act-Two takes a video of one actor and a picture of any character, and makes the character perform. The clip is its predecessor, Act-One: top, the actor filmed with one camera; bottom, three animated characters. Ask the room: "You have a video DiT. How would you train this? Where does the data come from, what is the condition and how does it enter the model, and what could go wrong?" Give them about a minute, in pairs, before the first click. Runway has not published its recipe, so we look at one published answer, Wan-Animate.</p>
+    <p><b>Clicks:</b> 1 the data: ordinary videos of one person; take one frame as the character image and the clip as the target, so no labels are needed (self-supervised) · 2 three conditions enter the DiT, each differently: the skeleton (ViTPose) is encoded and added to the noisy latents, spatially aligned; the character image becomes one extra frame of tokens, concatenated in time; the face crop is encoded to a small latent read by cross-attention in "face blocks" · 3 the trap: at training time the face crop and the character are the same person, so the model can copy the identity from the face crop, and at test time it would paste the actor's face on the character. Fix: compress the face to a tiny 1D latent and augment it (scaling, colour jitter, noise), so it carries the expression, not the identity.</p>
+    <p><b>Exact / source:</b> Runway Act-Two: released 2025-07-17 (Runway changelog), API 2025-07-21; "head, face, body and hand tracking"; inputs = driving performance video + character image or video; built on Gen-4 (press). No paper: Runway has not published how it is trained. Clip: Runway Act-One (research page, 2024-10-22, "Animation Mocap" section, runway.com/research/introducing-act-one), face performance only, muted; it is Act-One, not Act-Two (Runway hosts no Act-Two demo file). The published answer: Wan-Animate (Alibaba Tongyi Lab, arXiv:2509.14055, 2025-09-17), built on Wan-I2V (14B, 40 layers); data = "a large dataset of human-centric videos", each clip with one consistent character; self-supervised (character and motion from the same clip). Body: 2D skeleton from ViTPose, VAE-encoded and added to the noise latents. Face: crop located with the skeleton, encoded to a compact 1D implicit latent, injected by temporally aligned cross-attention in Face Blocks every 5 layers (8 of 40). Reference image: VAE latent concatenated along the time axis (its output frames are discarded). Identity leakage handled by the 1D compression + augmentation (scaling, colour jitter, noise). Training stages: body only → face → joint → + replacement mode → relighting LoRA; replacement masks with SAM2. The stick figures, faces and token counts are schematic.</p>
+  </aside>
+</section>
+
+<!-- ===== 40-div-weights ===== -->
+<section class="slide divider" data-section="The weights" data-min="0.5">
+  <div class="dv-left">
+    <div class="dv-num">05</div>
+    <div class="dv-title">The weights</div>
+    <div class="dv-sub">Teach it something new, cheaply</div>
+    <ol class="course-map" data-auto></ol>
+  </div>
+  <div class="dv-right">
+    <div class="brackets"><div class="anim" data-anim="s40-lowrank" data-autoplay style="width:600px;height:600px"></div></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 67:30 → 68:00</b> · 0.5 min · <span style="opacity:.6">40-div-weights</span></p>
+    <p><b>Say:</b> Third place to take control: the weights themselves. We want the model to learn a new subject or a new style without retraining, storing or shipping a whole new model. The trick is to keep the big matrices frozen and learn a thin pair of matrices beside each of them.</p>
+    <p><b>Clicks:</b> none (the pictogram loops by itself): the big frozen matrix W, and beside it the thin trainable pair B (tall) and A (flat); a scan fills their product B·A row by row, which has exactly the shape of W.</p>
+    <p><b>Exact / source:</b> illustrative pictogram (seeded random cell values; the rank is drawn as 2 cells out of 10). The method is LoRA (Hu et al., 2021, arXiv:2106.09685), next slides.</p>
+  </aside>
+</section>
+
+<!-- ===== 41-finetune-cost ===== -->
+<section class="slide s41" data-min="1.5">
+  <h2>Fine-tuning everything is heavy</h2>
+  <div class="body">
+    <div class="anim" data-anim="s41-copies" style="height:680px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 68:00 → 69:30</b> · 1.5 min · <span style="opacity:.6">41-finetune-cost</span></p>
+    <p><b>Say:</b> Suppose you want the model to draw your cat, or to paint in one particular style. The obvious way is to keep training the whole network on a few examples. But a model like FLUX.1 [dev] has 12 billion weights: every one of them changes, so every new subject or style is a new 24 GB file to train, store and load. Ten styles, ten full models. Can we train much less?</p>
+    <p><b>Clicks:</b> 1 the size on disk (bf16) · 2 full fine-tuning: every weight lights up · 3 one full copy per concept flies out, the total counts up to 6 × 24 = 144 GB · 4 the copies shrink to thin add-ons next to one frozen model: the question that LoRA answers.</p>
+    <p><b>Exact / source:</b> FLUX.1 [dev] model card: "12 billion parameter rectified flow transformer"; official file flux1-dev.safetensors is 23.8 GB (HF file list). Arithmetic: 12 × 10⁹ parameters × 2 bytes (bf16) = 24 × 10⁹ bytes = 24 GB; 6 copies × 24 GB = 144 GB. Same reasoning for SD3.5 Large: 8B × 2 bytes = 16 GB (official file 16.5 GB). The LoRA paper's own motivation: "deploying independent instances of fine-tuned models, each with 175B parameters, is prohibitively expensive" (GPT-3; Hu et al. 2021, arXiv:2106.09685). Training all weights also needs gradients and optimizer state for each of them (not quantified here). The concept names and the cell values are illustrative.</p>
+  </aside>
+</section>
+
+<!-- ===== 42-lora ===== -->
+<section class="slide s42" data-min="3">
+  <h2>LoRA: learn a small low-rank update</h2>
+  <div class="body">
+    <div class="anim" data-anim="s42-lora" style="height:640px"></div>
+    <div class="eq">$$\mathbf{W}' = \mathbf{W} + \tfrac{\alpha}{r}\,\M{\mathbf{B}\mathbf{A}}$$</div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 69:30 → 72:30</b> · 3 min · <span style="opacity:.6">42-lora</span></p>
+    <p><b>Say:</b> Take one weight matrix of the network, W, and freeze it. Next to it we add a bypass made of two thin matrices: A squeezes the d input numbers down to r numbers, B spreads them back to d. The layer now outputs W x + B A x. B·A is a full d × d matrix, the same shape as W, so it can change every entry of W, but it is built from 2·d·r numbers instead of d². B starts at zero, so at the start of training the model is exactly the original one.</p>
+    <p><b>Clicks:</b> 0 the input x sweeps through W: each row of W gives one number of Wx · 1 the bypass: A sits under W and reads the same x, which gives r numbers (Ax) right on top of B; Ax sweeps through B; B is still all zeros (empty cells), so BAx = 0 and h = Wx · 2 training fills B: BAx is no longer zero and the two paths add (h changes) · 3 the product B·A fills the dashed square: a d × d update with the shape of W · 4 the counts for d = 1152, r = 8.</p>
+    <p><b>Exact / source:</b> Hu et al. 2021, "LoRA: Low-Rank Adaptation of Large Language Models", arXiv:2106.09685: W₀ frozen, ΔW = BA with B ∈ ℝ^(d×r), A ∈ ℝ^(r×k), h = W₀x + BAx (Eq. 3); "random Gaussian initialization for A and zero for B, so ΔW = BA is zero at the beginning of training", update scaled by α/r (the equation line; tuning α ≈ tuning the learning rate); no extra latency once merged. Counts (arithmetic): d² = 1152² = 1,327,104; 2·d·r = 2 × 1152 × 8 = 18,432 = 1.39 % (d = 1152 is the width of SiT-XL/2, lecture 1). In flow transformers the LoRA usually goes on the attention projections (to_q, to_k, to_v, to_out) and often the MLPs of every block (diffusers' FLUX DreamBooth-LoRA defaults; lora_alpha = rank is "a common starting point"). The drawing uses d = 16 cells and r = 2 cells and seeded random values: illustrative; at the real scale A and B would be thinner than one line.</p>
+  </aside>
+</section>
+
+<!-- ===== 43-lora-train ===== -->
+<section class="slide s43" data-min="2">
+  <h2>Same loss, a handful of images</h2>
+  <div class="body">
+    <div class="anim" data-anim="s43-lora-train" style="height:640px"></div>
+    <p class="one-line muted">Only the LoRA learns; the big model is shared by every concept</p>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 72:30 → 74:30</b> · 2 min · <span style="opacity:.6">43-lora-train</span></p>
+    <p><b>Say:</b> Training a LoRA is exactly the training step of lecture 1: take a photo, draw noise and a time, mix, ask the network for the velocity, compare with x₁ − x₀. Two differences: the dataset is tiny, a few photos of one subject, and the gradient only flows into the LoRA matrices A and B; the 12-billion-parameter body never changes. DreamBooth adds one trick: every caption contains a rare word, "a photo of [V] cat", so the new concept gets attached to that word and the model's idea of "cat" in general is left alone.</p>
+    <p><b>Clicks:</b> 0 the photos and the network: frozen body (muted), LoRA with B still empty (zero) · 1 one training step: a photo becomes x₁, noise x₀, t = 0.37, mix, prediction, target, loss · 2 the gradient arrow goes only to the LoRA: B fills, A changes, W stays as it was · 3 the caption with the rare token [V] enters the network as its condition.</p>
+    <p><b>Exact / source:</b> x_t and the target x₁ − x₀ are exact pixel arithmetic on the cat (t = 0.37, velocities shown ×0.35 around mid grey); the prediction is illustrative (target + a smooth error, as on lecture-1 slide 27) and the loss is computed on it. The three photos (cat256, the SiT-XL/2 cat sit_N32 from lecture 1, the VAE reconstruction src_recon shown as a closer crop) stand in for the 3–5 photos of one subject used in practice. DreamBooth: Ruiz et al. 2022, arXiv:2208.12242: "~3-5 images", prompts "containing a unique identifier followed by the class name of the subject (e.g., 'A [V] dog')", a rare token; plus a class-specific prior-preservation loss on the frozen model's own samples of "a [class noun]" against language drift; "~1000 iterations", "about 5 minutes on a NVIDIA A100" for Stable Diffusion. Original DreamBooth fine-tunes all weights; diffusers ships it with LoRA (train_dreambooth_lora_flux.py, example prompt "a photo of sks dog", 500 steps). Textual inversion (Gal et al. 2022, arXiv:2208.01618) trains only a new word embedding from 3–5 images.</p>
+  </aside>
+</section>
+
+<!-- ===== 44-lora-real ===== -->
+<section class="slide s44r" data-min="2.5">
+  <h2>A LoRA, for real</h2>
+  <div class="body">
+    <div class="anim" data-anim="s44-lora-real" style="height:640px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 74:30 → 77:00</b> · 2.5 min · <span style="opacity:.6">44-lora-real</span></p>
+    <p><b>Say:</b> Here is a real LoRA on a real 12-billion-parameter flow model. The Hugging Face team trained a rank-4 LoRA on FLUX.1 [dev] with only 13 images in the style of Alphonse Mucha, for 700 steps, about 40 minutes on one gaming GPU. With the same prompt and the same seed, the base model simply ignores "alphonse mucha style"; with the LoRA we get the flat colours and the art-nouveau frame. The whole add-on is an 18.7 MB file next to a 23.8 GB model. DreamBooth is the same idea for a subject instead of a style: from 3 to 5 photos of one puppy, the fine-tuned model puts that puppy anywhere a prompt says.</p>
+    <p><b>Clicks:</b> 1 the same puppy prompt with the LoRA (wipe) · 2 the fox prompt, base and with the LoRA · 3 the numbers: rank 4, 13 images, 700 steps; the two squares have areas in the true ratio 18.7 MB : 23.8 GB (the LoRA is the orange dot) · 4 DreamBooth: the input photos, then the same puppy in the Acropolis, swimming, sleeping, in a doghouse, in a bucket, getting a haircut.</p>
+    <p><b>Exact / source:</b> all images are official, nothing here is our run. The LoRA was trained by the blog authors (derekl35, marcsun13, sayakpaul, merve, linoyts; Hugging Face, "(LoRA) Fine-Tuning FLUX.1-dev on Consumer Hardware", Jun 2025, https://huggingface.co/blog/flux-qlora): base black-forest-labs/FLUX.1-dev, dataset derekl35/alphonse-mucha-style (13 images), rank 4 (lora_alpha = rank), 700 steps at 512 × 768, ≈ 41 min on one RTX 4090 (QLoRA, peak ≈ 9 GB VRAM); inference 28 steps, guidance 3.5, seed 0; prompts "a puppy in a pond, alphonse mucha style" and "Ornate fox with a collar of autumn leaves and berries, amidst a tapestry of forest foliage, alphonse mucha style" (shortened on the slide). Released file derekl35/alphonse_mucha_qlora_flux pytorch_lora_weights.safetensors = 18,727,592 bytes; FLUX.1 [dev] flux1-dev.safetensors = 23.8 GB (HF file list), a ratio of about 1 : 1,270 (our arithmetic), which matches our r = 4 count of slide 42 (22.4 MB). Mucha died in 1939. DreamBooth: Ruiz et al. 2022, arXiv:2208.12242, Fig. 1 ("With just a few images (typically 3-5) of a subject … generate a myriad of images of the subject in different contexts"); DreamBooth fine-tunes all weights (Imagen or Stable Diffusion, not stated per panel); diffusers ships it as a LoRA (train_dreambooth_lora_flux.py).</p>
+  </aside>
+</section>
+
+<!-- ===== 45-lora-use ===== -->
+<section class="slide s45" data-min="2">
+  <h2>Scale it, stack it, merge it</h2>
+  <div class="body">
+    <div class="anim" data-anim="s45-lora-use" style="height:620px"></div>
+    <div class="eq sm">$$\mathbf{W}' = \mathbf{W} + \alpha_1\,\M{\mathbf{B}_1\mathbf{A}_1} + \alpha_2\,\htmlClass{s45-v}{\mathbf{B}_2\mathbf{A}_2}$$</div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 77:00 → 79:00</b> · 2 min · <span style="opacity:.6">45-lora-use</span></p>
+    <p><b>Say:</b> A LoRA is a small add-on next to frozen weights, so three things come for free. You can turn it up or down with a scale: zero gives back the base model. You can stack several, for example one for a style and one for a subject, each with its own scale. And when you have settled on the scales, you can add α·B·A into W once: the add-ons disappear, W stays one matrix of the same size, and sampling costs exactly what the base model costs.</p>
+    <p><b>Clicks:</b> 1 the scale α₁ goes 1 → 0 → 0.7: the pair and its product α₁·B₁A₁ fade out (base model) and come back · 2 a second LoRA (violet) stacks with its own scale · 3 merge: each product α·B·A (drawn inside its dashed square, the size of W) slides onto W and melts in; the add-ons and sliders are gone and W′ moves to the centre.</p>
+    <p><b>Exact / source:</b> diffusers "Load LoRAs for inference": several adapters are loaded by name and combined with set_adapters(..., adapter_weights=[0.7, 0.8]); "a weight of 0 is equivalent to only using the base model weights and a weight of 1 is equivalent to fully using the LoRA"; fuse_lora(lora_scale=1.0) "fuses the LoRA weights directly with the original denoiser … which lowers memory usage and increases inference speed", unfuse_lora() restores them (huggingface.co/docs/diffusers/main/en/tutorials/using_peft_for_inference). Real file sizes: FLUX.1 [dev] 23.8 GB vs the official FLUX.1 Canny [dev] LoRA 1.24 GB (rank 128; it also carries the widened input layer). Related: DreamBooth fine-tunes the whole model with a prior-preservation loss; textual inversion learns only a new word embedding (Ruiz et al. 2022, arXiv:2208.12242; Gal et al. 2022, arXiv:2208.01618). The grid (16 × 16, rank 2) and the cell values are illustrative.</p>
+  </aside>
+</section>
+
+<!-- ===== 50-faster ===== -->
+<section class="slide s50" data-section="Wrap-up" data-min="2">
+  <h2>Fewer steps: distil the guidance, distil the steps</h2>
+  <div class="body">
+    <div class="anim" data-anim="s50-faster" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 79:00 → 81:00</b> · 2 min · <span style="opacity:.6">50-faster</span></p>
+    <p><b>Say:</b> Count the cost of an image in network calls. With guidance every step calls the network twice, with and without the prompt, and we take tens of steps: 50 × 2 = 100 calls. First fix: train a student to output the guided velocity directly, with the scale w as an extra input: one call per step. Second problem: just taking fewer steps with the same model gives blurry averages, as we saw in lecture 1. So a second distillation trains the model to take a few big steps: 4 calls instead of 100.</p>
+    <p><b>Clicks:</b> 0 the strip fills: one column per Euler step, two calls each (100) · 1 the unguided row folds into the guided one: guidance distillation, 50 calls (FLUX.1 [dev]) · 2 the real images: the same SiT model with 1, 2 and 32 Euler steps, no distillation · 3 the 50 calls collapse into 4: step distillation (FLUX.1 [schnell], FLUX.2 [klein]).</p>
+    <p><b>Exact / source:</b> guidance distillation: Meng et al., "On Distillation of Guided Diffusion Models", arXiv:2210.03142 (2022): one model matches the combined conditional and unconditional outputs, then progressive distillation to fewer steps (1 to 4 steps for latent models). FLUX.1 [dev] model card: "trained using guidance distillation"; in the code the guidance scale is an input embedding (guidance_in); default 50 steps (src/flux/cli.py). FLUX.1 [schnell]: "latent adversarial diffusion distillation", "only 1 to 4 steps", CLI default 4 steps (LADD: Sauer et al., arXiv:2403.12015). FLUX.2 [klein] (Jan 2026): guidance- and step-distilled 4B/9B models, "Distilled (4-step)". Other routes: consistency models (Song et al., arXiv:2303.01469), MeanFlow (Geng et al., arXiv:2505.13447: one-step FID 3.43 on ImageNet 256 × 256, trained from scratch). The 100 → 50 → 4 arithmetic is ours, from these defaults. Images: lecture 1 run 2026-11-20, SiT-XL/2 (flow matching, 256 × 256), class 281 "tabby cat", guidance 4, Euler with N steps, same initial noise, no distillation.</p>
+  </aside>
+</section>
+
+<!-- ===== 51-map ===== -->
+<section class="slide s51" data-section="Wrap-up" data-min="1.5">
+  <h2>Which tool for which job</h2>
+  <div class="body">
+    <div class="anim" data-anim="s03-places" data-opts='{"map":true}' data-to="3" style="height:660px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 81:00 → 82:30</b> · 1.5 min · <span style="opacity:.6">51-map</span></p>
+    <p><b>Say:</b> Back to the map of the beginning, now filled in. The trajectory: image-to-image and inversion; free, no training, but the model is never told what we want. The input: inpainting models, super-resolution, ControlNet, in-context editing, made cheaper with a KV cache; you train a conditional model once and it does the job well. The weights: a LoRA per concept, and distillation to make sampling fast; a fine-tune, small for a LoRA. When you meet a new method, ask which of the three places it acts on.</p>
+    <p><b>Clicks:</b> 0 the diagram with the three places · 1 trajectory: image-to-image, inversion · free · 2 input: inpainting, super-resolution, ControlNet, in-context editing + KV cache · train once · 3 weights: LoRA, distillation · fine-tune.</p>
+    <p><b>Exact / source:</b> schematic, same diagram as slide 4. "Fine-tune": a LoRA is trained per concept on a handful of images (DreamBooth / textual inversion use 3–5, slide 43); guidance and step distillation (Meng et al. 2022, arXiv:2210.03142; LADD, arXiv:2403.12015) are trained once per model. Train once: e.g. FLUX.1 Fill / Canny / Depth / Kontext [dev], each a separate trained model (Black Forest Labs, 2024–2025).</p>
+  </aside>
+</section>
+
+<!-- ===== 52-reading ===== -->
+<section class="slide s52" data-min="0.5">
+  <h2>To go further</h2>
+  <div class="body">
+    <div class="s52-list">
+      <div class="s52-g s52-first">Backbone</div><div class="s52-first">Esser et al.</div><div class="s52-yr s52-first">2024</div><div class="s52-t s52-first"><b>SD3 / MMDiT</b>: scaling rectified flow transformers</div><div class="s52-id s52-first">arXiv:2403.03206</div>
+      <div class="s52-g s52-first">Trajectory</div><div class="s52-first">Meng et al.</div><div class="s52-yr s52-first">2021</div><div class="s52-t s52-first"><b>SDEdit</b>: image editing by noising and denoising</div><div class="s52-id s52-first">arXiv:2108.01073</div>
+      <div class="s52-g s52-first">Inversion</div><div class="s52-first">Rout et al.</div><div class="s52-yr s52-first">2024</div><div class="s52-t s52-first"><b>RF-Inversion</b>: semantic inversion with rectified SDEs</div><div class="s52-id s52-first">arXiv:2410.10792</div>
+      <div class="s52-g"></div><div>Kulikov et al.</div><div class="s52-yr">2024</div><div class="s52-t"><b>FlowEdit</b>: inversion-free editing with flow models</div><div class="s52-id">arXiv:2412.08629</div>
+      <div class="s52-g s52-first">Input</div><div class="s52-first">Saharia et al.</div><div class="s52-yr s52-first">2021</div><div class="s52-t s52-first"><b>SR3</b>: super-resolution via iterative refinement</div><div class="s52-id s52-first">arXiv:2104.07636</div>
+      <div class="s52-g"></div><div>Zhang, Rao &amp; Agrawala</div><div class="s52-yr">2023</div><div class="s52-t"><b>ControlNet</b>: adding conditional control</div><div class="s52-id">arXiv:2302.05543</div>
+      <div class="s52-g"></div><div>Black Forest Labs</div><div class="s52-yr">2025</div><div class="s52-t"><b>FLUX.1 Kontext</b>: in-context generation and editing</div><div class="s52-id">arXiv:2506.15742</div>
+      <div class="s52-g"></div><div>Cao et al.</div><div class="s52-yr">2025</div><div class="s52-t"><b>InstructMove</b>: editing pairs from video frames</div><div class="s52-id">arXiv:2412.12087</div>
+      <div class="s52-g"></div><div>Tan et al.</div><div class="s52-yr">2025</div><div class="s52-t"><b>OminiControl2</b>: efficient conditioning (KV cache)</div><div class="s52-id">arXiv:2503.08280</div>
+      <div class="s52-g s52-first">Weights</div><div class="s52-first">Hu et al.</div><div class="s52-yr s52-first">2021</div><div class="s52-t s52-first"><b>LoRA</b>: low-rank adaptation</div><div class="s52-id s52-first">arXiv:2106.09685</div>
+      <div class="s52-g"></div><div>Ruiz et al.</div><div class="s52-yr">2022</div><div class="s52-t"><b>DreamBooth</b>: subject-driven fine-tuning</div><div class="s52-id">arXiv:2208.12242</div>
+      <div class="s52-g s52-first">Faster</div><div class="s52-first">Geng et al.</div><div class="s52-yr s52-first">2025</div><div class="s52-t s52-first"><b>Mean Flows</b> for one-step generation</div><div class="s52-id s52-first">arXiv:2505.13447</div>
+    </div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 82:30 → 83:00</b> · 0.5 min · <span style="opacity:.6">52-reading</span></p>
+    <p><b>Say:</b> One or two papers per part of the lecture. SD3 for the MMDiT backbone; SDEdit for the free trick on the trajectory (image-to-image); InstructMove for building editing datasets from videos; RF-Inversion and FlowEdit for inversion and editing; SR3, ControlNet, Kontext and OminiControl2 for conditioning through the input (OminiControl2 is the one about caching the condition); LoRA and DreamBooth for the weights; Mean Flows for few-step sampling.</p>
+    <p><b>Clicks:</b> none.</p>
+    <p><b>Exact / source:</b> titles, authors and dates from the arXiv API (FACTS.md 52-reading); titles shortened on the slide. Also worth reading (not on the slide): Meng et al. 2022, On distillation of guided diffusion models, arXiv:2210.03142 · Peebles &amp; Xie 2022, DiT, arXiv:2212.09748 · Chen et al. 2023, PixArt-α, arXiv:2310.00426 · Qwen-Image Technical Report 2025, arXiv:2508.02324 · Z-Image 2025, arXiv:2511.22699 · Photoroom 2025, "PRX part 1" (huggingface.co/blog/Photoroom/prx-part1-architectures) · Avrahami et al. 2021, Blended Diffusion, arXiv:2111.14818 · Song et al. 2020, DDIM, arXiv:2010.02502 · Mokady et al. 2022, Null-text inversion, arXiv:2211.09794 · Wang et al. 2024, Taming rectified flow for inversion, arXiv:2411.04746 · Ho et al. 2021, Cascaded diffusion, arXiv:2106.15282 · Rombach et al. 2021, Latent diffusion, arXiv:2112.10752 · Ye et al. 2023, IP-Adapter, arXiv:2308.06721 · Tan et al. 2024, OminiControl, arXiv:2411.15098 · Zhang et al. 2025, EasyControl, arXiv:2503.07027 · Yin et al. 2024, CausVid, arXiv:2412.07772 · Huang et al. 2025, Self Forcing, arXiv:2506.08009 · Gal et al. 2022, Textual inversion, arXiv:2208.01618 · Sauer et al. 2023, ADD, arXiv:2311.17042 · Sauer et al. 2024, LADD, arXiv:2403.12015 · Song et al. 2023, Consistency models, arXiv:2303.01469 · Lu &amp; Song 2024, sCM, arXiv:2410.11081.</p>
+  </aside>
+</section>
+
+<!-- ===== 53-credits ===== -->
+<section class="slide s53" data-min="0.5">
+  <h2>Credits and sources</h2>
+  <div class="body">
+    <div class="s53-cols">
+      <div class="s53-tab">
+        <div class="s53-h">Models · <span class="s53-f">assets/media/</span> (* = -before / -after)</div>
+        <div class="s53-k">Edit</div><div class="s53-e"><div><b>Qwen-Image-Edit</b> <span class="s53-f">edit-qwenimageedit-penguins-*</span></div><div class="s53-o">Qwen team, Alibaba · <span class="s53-src">huggingface.co/Qwen</span></div></div>
+        <div class="s53-k"></div><div class="s53-e"><div><b>FLUX.1 Kontext</b> <span class="s53-f">edit-fluxkontext-vase-*</span></div><div class="s53-o">Black Forest Labs · <span class="s53-src">arxiv.org/abs/2506.15742</span></div></div>
+        <div class="s53-k s53-first">Inpaint</div><div class="s53-e s53-first"><div><b>SD-XL Inpainting 0.1</b> <span class="s53-f">inpaint-sdxlinpaint-tiger-*</span></div><div class="s53-o">Hugging Face Diffusers · <span class="s53-src">huggingface.co/diffusers</span></div></div>
+        <div class="s53-k s53-first">Upscale</div><div class="s53-e s53-first"><div><b>SR3</b> <span class="s53-f">superres-sr3-jaguar-*</span></div><div class="s53-o">Google Research · <span class="s53-src">iterative-refinement.github.io</span></div></div>
+        <div class="s53-k s53-first">Control</div><div class="s53-e s53-first"><div><b>FLUX.1 Canny / Depth [dev]</b> <span class="s53-f">control-flux1{canny,depth}-*</span></div><div class="s53-o">Black Forest Labs · <span class="s53-src">github.com/black-forest-labs/flux</span></div></div>
+        <div class="s53-k s53-first">Reference</div><div class="s53-e s53-first"><div><b>FLUX.1 Redux [dev]</b> <span class="s53-f">reference-flux1redux-robot-*</span></div><div class="s53-o">Black Forest Labs · <span class="s53-src">github.com/black-forest-labs/flux</span></div></div>
+        <div class="s53-k"></div><div class="s53-e"><div><b>OminiControl</b> <span class="s53-f">reference-ominicontrol-clock-*</span></div><div class="s53-o">NUS (Tan et al.) · <span class="s53-src">github.com/Yuanshi9815/OminiControl</span></div></div>
+      </div>
+      <div class="s53-tab">
+        <div class="s53-h">Papers · <span class="s53-f">assets/media/r/</span></div>
+        <div class="s53-k">Img2img</div><div class="s53-e"><div><b>SDEdit</b> <span class="s53-f">sdedit-*</span></div><div class="s53-o">Meng et al. 2021, Stanford / CMU · <span class="s53-src">arXiv:2108.01073</span></div></div>
+                <div class="s53-k s53-first">Inversion</div><div class="s53-e s53-first"><div><b>RF-Inversion</b> <span class="s53-f">rfinv-cat-*</span></div><div class="s53-o">Rout et al. 2024, UT Austin / Google · <span class="s53-src">arXiv:2410.10792</span></div></div>
+        <div class="s53-k"></div><div class="s53-e"><div><b>FlowEdit</b> <span class="s53-f">flowedit-*, edit-flux-tiger-*</span></div><div class="s53-o">Kulikov et al. 2024 · <span class="s53-src">matankleiner.github.io/flowedit</span></div></div>
+        <div class="s53-k s53-first">Edit data</div><div class="s53-e s53-first"><div><b>InstructMove</b> <span class="s53-f">instructmove-bird</span> · <b>Runway Act-One</b> <span class="s53-f">runway-actone-031</span></div><div class="s53-o">Cao et al. 2025 · <span class="s53-src">arXiv:2412.12087</span> · <span class="s53-src">runway.com/research</span></div></div>
+        <div class="s53-k s53-first">Weights</div><div class="s53-e s53-first"><div><b>FLUX.1 [dev] + style LoRA</b> <span class="s53-f">lora-mucha-*</span></div><div class="s53-o">Hugging Face blog 2025 · <span class="s53-src">huggingface.co/blog/flux-qlora</span></div></div>
+        <div class="s53-k"></div><div class="s53-e"><div><b>DreamBooth</b> <span class="s53-f">dreambooth-*</span></div><div class="s53-o">Ruiz et al. 2022, Google Research · <span class="s53-src">arXiv:2208.12242</span></div></div>
+      </div>
+    </div>
+    <div class="s53-other">
+      <div><b>Images</b> official samples and paper figures, for teaching (URLs in MEDIA.md)</div>
+      <div><b>Our FLUX runs</b> 2026-11-22, 8×H100: FLUX.1 [dev] (non-commercial licence) and FLUX.1 Fill [dev]; FlowEdit official code · beagle photo: Evin Ng, Pexels 8306128</div>
+      <div><b>Real runs</b> 2026-11-20 and 2026-11-21 (CPU): SiT-XL/2 256×256 (Ma et al. 2024) and the SD VAE (ft-ema, from facebook/DiT-XL-2-256)</div>
+      <div><b>Cat photo</b> “Chelsea”, Stefan van der Walt, CC0 (scikit-image sample data): every pixel computation</div>
+      <div><b>Toy figures</b> exact Gaussian mixtures in the browser · <b>Fonts</b> Barlow Condensed, Source Sans 3, JetBrains Mono</div>
+    </div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 83:00 → 83:30</b> · 0.5 min · <span style="opacity:.6">53-credits</span></p>
+    <p><b>Say:</b> Every image of a real model in this lecture is an official sample or a figure published by its authors, shown here for teaching with its source. Everything else is either computed in the browser (the toys, the cat) or comes from our own runs: FLUX.1 [dev] on GPUs for parts 02–03 (details in FLUX-REPORT.md), SiT-XL/2 on CPU. Editing-data slides: numbers from InstructPix2Pix (arXiv:2211.09800), ControlNet (ICCV 2023 supp.), InstructMove (arXiv:2412.12087), OmniEdit (arXiv:2411.07199); Act-Two quiz answer from Wan-Animate (arXiv:2509.14055); Canny (OpenCV) and depth (Depth Anything V2 Small) computed by us.</p>
+    <p><b>Clicks:</b> none.</p>
+    <p><b>Exact / source:</b> exact download URLs, licences, crops and prompts or instructions are in MEDIA.md (the papers' figures in its section "Revision 2026-11-22"; SDEdit images from the project page sde-image-editing.github.io and the arXiv HTML; FlowEdit method figure from the arXiv HTML). The Qwen-Image-Edit images are hosted on qianwen-res.oss-cn-beijing.aliyuncs.com and linked from the official model card; the FLUX.1 Kontext pair comes from the paper's HTML figures (arXiv:2506.15742); the SD-XL inpainting input image comes from the CompVis latent-diffusion repository, with the official mask drawn on it by us as a magenta overlay; the SR3 pair is the project page's figure (same as Fig. 3 of arXiv:2104.07636); OminiControl is by Tan et al., National University of Singapore. Papers (arXiv HTML figures, cropped by us): SDEdit Fig. 1–3 and project-page teaser (Meng et al., arXiv:2108.01073); RF-Inversion Fig. 1c (Rout et al., arXiv:2410.10792, CC BY 4.0); the FlowEdit project page's real-image edits and FLUX comparison (the comparison outputs of SDEdit, ODE inversion, RF-Inversion and RF-Edit were run by the FlowEdit authors); DreamBooth Fig. 1, 3 and 7 (Ruiz et al., arXiv:2208.12242, CC BY 4.0); the Mucha style LoRA images from the Hugging Face blog "(LoRA) Fine-Tuning FLUX.1-dev on Consumer Hardware" (2025), LoRA trained by the blog authors. Run details (weights, seeds, timings) are in LAB.md. No photos of people, no logos.</p>
+  </aside>
+</section>
+
+<!-- ===== 54-questions ===== -->
+<section class="slide divider s54" data-section="Wrap-up" data-nomap data-min="0.5">
+  <div class="dv-left">
+    <div class="dv-num">?</div>
+    <div class="dv-title">Questions?</div>
+    <div class="dv-sub">Thank you! · Merci !</div>
+  </div>
+  <div class="dv-right">
+    <div class="brackets"><div class="anim" data-anim="s54-questions" data-autoplay style="width:560px;height:560px"></div></div>
+    <div class="credit">FlowEdit · Kulikov et al. 2024 · real photo → text edit, no inversion, no training</div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 83:30 → 84:00</b> · 0.5 min · <span style="opacity:.6">54-questions</span></p>
+    <p><b>Say:</b> Thank you. Questions? (The loop on the right is FlowEdit from part 03: a real photo and the same photo edited by changing the prompt, with no inversion and no training.)</p>
+    <p><b>Clicks:</b> none; the loop runs by itself while the slide is shown (photo, edit, next photo, edit; about 16 s per cycle).</p>
+    <p><b>Exact / source:</b> official FlowEdit project page (https://matankleiner.github.io/flowedit/, "Real Image Editing"; Kulikov, Kleiner, Huberman-Spiegelglas, Michaeli, arXiv:2412.08629): "Two penguins" → "Two origami penguins", "A horse in the field" → "A pink toy horse in the field". The page does not say whether SD3 medium or FLUX.1 [dev] produced these two edits.</p>
+  </aside>
+</section>
+
+<!-- ===== 16-time-shift ===== -->
+<section class="slide s16" data-min="1.5" data-optional data-section="Backup">
+  <h2>Bigger images need more noise</h2>
+  <div class="body">
+    <div class="anim" data-anim="s16-time-shift" style="height:650px"></div>
+  </div>
+  <aside class="notes"><p class="clock"><b>⏱ 84:00 → 84:00</b> · optional (1.5 min, not counted) · <span style="opacity:.6">16-time-shift</span></p>
+    <p><b>Say:</b> Here is the same cat, at the same time t = 0.5, once at 32 × 32 and once at 128 × 128, each with its own fresh noise on every pixel. The small one is gone; the large one still shows the cat, because neighbouring pixels carry the same information and the eye averages the noise away. So at a given t, a large image is much easier to denoise: training spends its time on steps that are too easy. Models trained at high resolution therefore shift their t towards noise; with 16 times more pixels the shift takes t = 0.5 down to 0.2, and the two pictures become equally hard.</p>
+    <p><b>Clicks:</b> starts with the 32 × 32 cat at t = 0.5 · 1 the 128 × 128 cat appears and both replay t from 0 to 0.5: the large one emerges much earlier · 2 the large one's t slides to the shifted value t′ = 0.2 (dashed ring = the old t), and the shift formula.</p>
+    <p><b>Exact / source:</b> exact pixel arithmetic in the browser: the 128 × 128 cat (CC0) and its 4 × 4 block average (32 × 32), independent seeded Gaussian noise per pixel, x_t = (1 − t)·noise + t·image; same display size (nearest-neighbour upscaling for the small one). The shift is SD3's resolution-dependent shift (Esser et al. 2024, arXiv:2403.03206, Section 5.3.2, Eq. 23: t_m = α·t_n / (1 + (α − 1)·t_n), α = √(m/n), with t = noise level), rewritten in this deck's convention (t = 0 noise, t′ = 1 − t_paper): t′ = t / (α − (α − 1)·t). Here m/n = 16, α = 4, t = 0.5 → t′ = 0.5/2.5 = 0.2 (our arithmetic). Argument of the paper: for n pixels the uncertainty about a constant image's value scales as √(1/n), so doubling width and height halves it. SD3 uses α = 3.0 at 1024 × 1024 (training and sampling); FLUX's sampler uses the same formula with α = e^μ growing with the number of image tokens (α ≈ 3.16 at 1024²). SD3 also samples training times from a logit-normal distribution (m = 0, s = 1), which concentrates training on intermediate t.</p>
+  </aside>
+</section>
+
+</div></div></div>
+<script src="assets/vendor/katex/katex.min.js"></script>
+<script src="assets/vendor/katex/contrib/auto-render.min.js"></script>
+<script src="assets/vendor/hljs/highlight.min.js"></script>
+<script src="assets/js/macros.js"></script>
+<script src="assets/js/cat-data.js"></script>
+<script src="assets/js/anims/anim-core.js"></script>
+<script src="assets/js/diff-lib.js"></script>
+<script src="assets/js/fm-lib.js"></script>
+<script src="assets/js/data/14-attention-matrix-grid.js"></script>
+<script src="assets/js/data/21-img2img-media.js"></script>
+<script src="assets/js/data/24-inversion-images.js"></script>
+<script src="assets/js/anims/anim-s00-title.js"></script>
+<script src="assets/js/anims/anim-s01-wants.js"></script>
+<script src="assets/js/anims/anim-sdv-picto.js"></script>
+<script src="assets/js/anims/anim-s03-places.js"></script>
+<script src="assets/js/anims/anim-s10-picto.js"></script>
+<script src="assets/js/anims/anim-s11-dit.js"></script>
+<script src="assets/js/anims/anim-s12-encoders.js"></script>
+<script src="assets/js/anims/anim-s13-mmdit.js"></script>
+<script src="assets/js/anims/anim-s14-attn.js"></script>
+<script src="assets/js/anims/anim-s15-double-single.js"></script>
+<script src="assets/js/anims/anim-s20-picto.js"></script>
+<script src="assets/js/anims/anim-s20b-real-trajectory.js"></script>
+<script src="assets/js/anims/anim-s21-img2img.js"></script>
+<script src="assets/js/anims/anim-s22-strength.js"></script>
+<script src="assets/js/anims/anim-s2i-picto.js"></script>
+<script src="assets/js/anims/anim-s24-inversion.js"></script>
+<script src="assets/js/anims/anim-s24b-inv-vs-img2img.js"></script>
+<script src="assets/js/anims/anim-s25-edit.js"></script>
+<script src="assets/js/anims/anim-s25b-compare.js"></script>
+<script src="assets/js/anims/anim-s26-limits.js"></script>
+<script src="assets/js/anims/anim-s30-input.js"></script>
+<script src="assets/js/anims/anim-s31-extra.js"></script>
+<script src="assets/js/anims/anim-s32-inpaint.js"></script>
+<script src="assets/js/anims/anim-s33-superres.js"></script>
+<script src="assets/js/anims/anim-s34-controlnet.js"></script>
+<script src="assets/js/anims/anim-s35-control-gallery.js"></script>
+<script src="assets/js/anims/anim-s36-reference.js"></script>
+<script src="assets/js/anims/anim-s37-in-context.js"></script>
+<script src="assets/js/anims/anim-s38-kv.js"></script>
+<script src="assets/js/anims/anim-s38b-edit-data.js"></script>
+<script src="assets/js/anims/anim-s38c-edit-filter.js"></script>
+<script src="assets/js/anims/anim-s38e-edit-eval.js"></script>
+<script src="assets/js/anims/anim-s38d-act-two.js"></script>
+<script src="assets/js/anims/anim-s40-lowrank.js"></script>
+<script src="assets/js/anims/anim-s41-copies.js"></script>
+<script src="assets/js/anims/anim-s42-lora.js"></script>
+<script src="assets/js/anims/anim-s43-lora-train.js"></script>
+<script src="assets/js/anims/anim-s44-lora-real.js"></script>
+<script src="assets/js/anims/anim-s45-lora-use.js"></script>
+<script src="assets/js/anims/anim-s50-faster.js"></script>
+<script src="assets/js/anims/anim-s54-questions.js"></script>
+<script src="assets/js/anims/anim-s16-time-shift.js"></script>
+<script src="assets/js/deck.js"></script>
+<script src="assets/js/present.js"></script>
+</body>
+</html>

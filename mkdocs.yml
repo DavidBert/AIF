@@ -54,6 +54,8 @@ nav:
     - Retrieval-Augmented Generation:
       - Course and practical session: rag/rag.md
       - Quiz: rag/quizz.md
+    - Flow Matching:
+      - Course and practical session: flow_matching/flow_matching.md
     - Interpretability in Machine Learning (MODIA):
       - Course and practical session: xai_modia/interpretability.md
       - Quizz: xai_modia/quizz.md

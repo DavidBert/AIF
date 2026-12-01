@@ -1,0 +1,19 @@
+/* 44-lora-real: real style LoRA (HF blog) and DreamBooth, official images */
+.s44r .s44r-grp { transition: opacity .6s; }
+.s44r .s44r-img { object-fit: cover; border-radius: 12px; border: 3px solid var(--line); box-sizing: border-box; }
+.s44r .s44r-img.s44r-lora { border: 4px solid var(--c-mod); }
+.s44r .s44r-head { font-family: var(--font-display); font-weight: 600; font-size: 26px; white-space: nowrap; }
+.s44r .s44r-prompt { font-size: 20px; font-style: italic; white-space: nowrap; }
+.s44r .s44r-nums { line-height: 1.25; }
+.s44r .s44r-n1 { font-family: var(--font-display); font-weight: 600; font-size: 34px; }
+.s44r .s44r-n2 { font-family: var(--font-display); font-weight: 600; font-size: 30px; }
+.s44r .s44r-n3 { font-size: 20px; margin-top: 4px; }
+.s44r .s44r-big { border: 3px solid var(--muted); border-radius: 6px; background: color-mix(in srgb, var(--muted) 10%, var(--surface)); }
+.s44r .s44r-bl { font-size: 22px; text-align: center; line-height: 1.3; }
+.s44r .s44r-bl b { font-size: 26px; }
+.s44r .s44r-dot { background: var(--c-mod); }
+.s44r .s44r-ring { border: 3px solid var(--c-mod); border-radius: 50%; opacity: 0; pointer-events: none; }
+.s44r .s44r-dl { font-size: 22px; white-space: nowrap; }
+.s44r .s44r-sq { font-size: 20px; white-space: nowrap; }
+.s44r .s44r-db { border-radius: 10px; }
+.s44r .s44r-dbh { font-size: 26px; white-space: nowrap; }

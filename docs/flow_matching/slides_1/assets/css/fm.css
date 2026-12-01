@@ -1,0 +1,146 @@
+/* fm.css: components of the "Flow matching" deck (adapted from the diffusion deck) (on top of deck.css + anims.css).
+   One colour per quantity, used in equations, image frames, arrows and chips. */
+:root {
+  --c-x0: #b8894a;  --c-x0-ink: #8c6127;   /* clean data: INSA gold */
+  --c-eps: #2f6fbd;                         /* noise: blue */
+  --c-xt: #2f7d95;                          /* noisy sample: teal (= accent-2) */
+  --c-v: #3f8a57;                           /* velocity: green */
+  --c-mod: #d9822b;                         /* the model, theta: orange */
+  --c-sch: #776e62;                         /* schedule terms: grey */
+  --c-cond: #b2408e;                        /* condition: magenta */
+  --c-w: #c2533f;                           /* guidance scale: red */
+}
+:root[data-theme="dark"] {
+  --c-x0: #d4a865; --c-x0-ink: #e2b977; --c-eps: #6cb4e8; --c-xt: #5bb3c9; --c-v: #6cc08a;
+  --c-mod: #f0a35a; --c-sch: #a59c8e; --c-cond: #e58ccf; --c-w: #e57a64;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --c-x0: #d4a865; --c-x0-ink: #e2b977; --c-eps: #6cb4e8; --c-xt: #5bb3c9; --c-v: #6cc08a;
+    --c-mod: #f0a35a; --c-sch: #a59c8e; --c-cond: #e58ccf; --c-w: #e57a64;
+  }
+}
+.c-x0 { color: var(--c-x0-ink); } .c-eps { color: var(--c-eps); } .c-xt { color: var(--c-xt); }
+.c-v { color: var(--c-v); } .c-mod { color: var(--c-mod); } .c-sch { color: var(--c-sch); }
+.c-cond { color: var(--c-cond); } .c-w { color: var(--c-w); } .c-null { color: var(--muted); }
+.fragment.hl .c-x0, .c-x0 .katex, .c-x0 { font-weight: inherit; }
+
+/* equations: bigger, steady, with in-equation fragments */
+.eq { font-size: 40px; line-height: 1.5; text-align: center; margin: 6px 0; }
+.eq.l { text-align: left; }
+.eq.sm { font-size: 32px; }
+.eq.xs { font-size: 27px; }
+.eq.lg { font-size: 48px; }
+.eq .katex { font-size: 1em; }
+.eq .katex-display { margin: 0; }
+/* fragments inside KaTeX: no slide-up (inline boxes), just fade */
+.katex .fragment { transform: none; }
+.katex .fragment.hl.visible { border-radius: 6px; }
+/* a highlight only stays on while it is the current step */
+.fragment.hl.visible:not(.current-fragment) { background: none; box-shadow: none; }
+.drv { display: flex; flex-direction: column; gap: 2px; font-size: 34px; }
+.drv .dr { display: grid; grid-template-columns: var(--lw, 250px) 46px auto 1fr; align-items: center; }
+.drv .dr > div:first-child { text-align: right; }
+.drv .dr > div:nth-child(2) { text-align: center; }
+.drv .katex-display { margin: 0; }
+.drv .dr > div:nth-child(3) .katex-display { text-align: left; }
+.drv .why { font-size: 21px; color: var(--muted); padding-left: 18px; }
+.ub { display: inline-block; text-align: center; }
+.note-line { font-size: 24px; color: var(--muted); }
+.num-ex { font: 400 23px/1.35 var(--font-mono); color: var(--muted); background: var(--surface-2); border-radius: 10px; padding: 8px 14px; display: inline-block; }
+.num-ex b { color: var(--fg); }
+
+/* role-coloured image frames */
+.fr { border: 4px solid var(--line); border-radius: 10px; display: block; }
+.fr.x0 { border-color: var(--c-x0); } .fr.eps { border-color: var(--c-eps); } .fr.xt { border-color: var(--c-xt); }
+.fr.v { border-color: var(--c-v); } .fr.mod { border-color: var(--c-mod); border-style: dashed; } .fr.cond { border-color: var(--c-cond); }
+.fig { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 0; }
+.fig figcaption { font-size: 20px; color: var(--muted); text-align: center; line-height: 1.2; }
+.imgrow { display: flex; gap: 14px; justify-content: center; align-items: flex-start; }
+.imgrow img { width: 150px; height: 150px; object-fit: cover; }
+
+/* "real run" box (same as the CV deck) */
+.run { border: 2px dashed var(--line); border-radius: 12px; padding: 10px 16px 14px; background: var(--surface-2); }
+.run-h { font: 600 17px/1.3 var(--font-mono); color: var(--muted); margin-bottom: 8px; }
+.tag-ill { display: inline-block; font: 600 15px/1 var(--font-mono); color: var(--muted); border: 1px dashed var(--muted); border-radius: 6px; padding: 4px 7px; }
+
+/* algorithm boxes */
+.algo { border: 2px solid var(--line); border-radius: 14px; background: var(--surface-2); padding: 12px 22px 14px; font-size: 27px; }
+.algo h4 { margin: 0 0 6px; font: 600 26px/1.2 var(--font-display); letter-spacing: .02em; color: var(--muted); text-transform: uppercase; }
+.algo ol { margin: 0; padding-left: 1.4em; }
+.algo li { margin: 3px 0; padding: 1px 6px; border-radius: 6px; }
+.algo li.fragment.hl.visible { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+.algo .chg { box-shadow: 0 0 0 3px var(--c-w); border-radius: 6px; padding: 0 4px; }
+
+/* quiz cards */
+.qcard { border: 2px solid var(--line); border-radius: 14px; padding: 14px 22px; font-size: 30px; background: var(--surface); }
+.qcard.right.visible, .slide:has(.reveal-b.visible) .qcard.right { border-color: var(--pos); background: color-mix(in srgb, var(--pos) 12%, var(--surface)); }
+
+/* small model cards for the 2026 slide */
+.mcard { border: 2px solid var(--line); border-radius: 14px; padding: 12px 18px; background: var(--surface); }
+.mcard h3 { margin: 0 0 6px; font: 600 32px/1.1 var(--font-display); }
+.mcard ul { margin: 0; padding-left: 1.1em; font-size: 22px; line-height: 1.35; }
+.mcard .d { font: 400 16px/1.2 var(--font-mono); color: var(--muted); }
+
+/* legend of the colour code */
+.legend { display: flex; flex-wrap: wrap; gap: 10px 22px; justify-content: center; font-size: 24px; }
+.legend span { display: inline-flex; align-items: center; gap: 8px; }
+.legend i { width: 18px; height: 18px; border-radius: 4px; display: inline-block; background: var(--c); }
+
+/* part title */
+.part-tag { font: 600 26px/1 var(--font-display); letter-spacing: .12em; text-transform: uppercase; color: var(--accent-ink); }
+
+/* presentation mode (present.js), copied from the CV deck */
+#present-btn { position: fixed; top: calc(12px + env(safe-area-inset-top, 0px)); right: calc(12px + env(safe-area-inset-right, 0px)); z-index: 70;
+  font: 600 15px/1 var(--font-body); padding: 9px 14px; border-radius: 999px; border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--fg); box-shadow: var(--shadow); cursor: pointer;
+  opacity: 0; transition: opacity .25s; }
+#present-btn span { color: var(--accent-ink); margin-right: 4px; }
+body.pointer-active #present-btn, #present-btn:focus-visible, #present-btn:hover { opacity: 1; }
+#present-btn:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+body.presenting { background: #000; }
+body.presenting #viewport { background: #000; }
+body.presenting #stage { box-shadow: none; }
+body.presenting.idle, body.presenting.idle * { cursor: none !important; }
+@media print { #present-btn { display: none; } }
+
+/* title slide strip */
+.ttl-strip { display: flex; gap: 8px; align-items: center; }
+.ttl-strip img { width: 104px; height: 104px; border-radius: 8px; object-fit: cover; }
+.ttl-strip .ar { color: var(--accent); font-size: 30px; font-weight: 700; }
+.ex .eq { margin: 0; }
+
+/* factor highlights linked to coloured boxes (slide "Why the step back is Gaussian") */
+:root { --hl-a: #7b5fc7; --hl-b: #8a9a2b; --hl-c: #5a6b8c; }
+:root[data-theme="dark"] { --hl-a: #a48ae8; --hl-b: #b7c65a; --hl-c: #93a3c4; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --hl-a: #a48ae8; --hl-b: #b7c65a; --hl-c: #93a3c4; } }
+.card.box-a { border-color: var(--hl-a); background: color-mix(in srgb, var(--hl-a) 14%, var(--surface)); }
+.card.box-b { border-color: var(--hl-b); background: color-mix(in srgb, var(--hl-b) 16%, var(--surface)); }
+.card.box-c { border-color: var(--hl-c); background: color-mix(in srgb, var(--hl-c) 14%, var(--surface)); }
+.hla, .hlb, .hlc { border-radius: 6px; transition: background-color .35s, box-shadow .35s; display: inline-block; padding: 1px 3px; }
+.slide.hl-on .hla, .slide:has(.box-a.visible) .hla { background: color-mix(in srgb, var(--hl-a) 22%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--hl-a) 55%, transparent); }
+.slide.hl-on .hlb, .slide:has(.box-b.visible) .hlb { background: color-mix(in srgb, var(--hl-b) 24%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--hl-b) 60%, transparent); }
+.slide.hl-on .hlc, .slide:has(.box-c.visible) .hlc { background: color-mix(in srgb, var(--hl-c) 22%, transparent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--hl-c) 55%, transparent); }
+
+
+/* ===================== FLOW MATCHING DECK =====================
+   Semantic colour roles. Convention of this deck (Lipman et al.): t = 0 is NOISE x0, t = 1 is DATA x1.
+   data x1 = gold · noise x0 = blue · x_t = teal · velocity v = green · model/theta = orange ·
+   time t = grey · condition c = magenta · guidance w = red. Old names (--c-x0 = gold, --c-eps = blue) still work. */
+:root, :root[data-theme="dark"], :root[data-theme="light"] {
+  --c-data: var(--c-x0); --c-data-ink: var(--c-x0-ink); --c-noise: var(--c-eps); --c-t: var(--c-sch);
+}
+.c-data { color: var(--c-data-ink); } .c-noise { color: var(--c-noise); } .c-t { color: var(--c-t); }
+.fr.data { border-color: var(--c-data); } .fr.noise { border-color: var(--c-noise); }
+
+/* clean look: one idea per slide */
+.slide .lead { font-size: 34px; }
+.one-line { font: 400 34px/1.3 var(--font-body); text-align: center; color: var(--fg); margin: 10px 0 0; }
+.one-line.muted { color: var(--muted); font-size: 26px; }
+.src { font: 400 16px/1.3 var(--font-mono); color: var(--muted); text-align: center; margin-top: 8px; }
+.big-num { font: 700 120px/1 var(--font-display); color: var(--accent-ink); }
+
+/* media (opening examples) */
+.media-grid { display: grid; gap: 16px; justify-content: center; align-content: center; }
+.media-grid img, .media-grid video { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 12px; background: #000; }
+.media-cap { font: 400 17px/1.3 var(--font-mono); color: var(--muted); text-align: center; margin-top: 6px; }

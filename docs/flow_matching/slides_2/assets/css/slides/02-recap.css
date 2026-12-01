@@ -1,0 +1,12 @@
+/* 02-recap: the four lecture-1 pictograms in a row, then the two formulas */
+.s02 .s02-grid { display: grid; grid-template-columns: repeat(4, 320px); gap: 0 36px; justify-content: center; align-items: start; }
+.s02 .s02-col { display: flex; flex-direction: column; align-items: center; }
+.s02 .s02-head { font-family: var(--font-display); font-weight: 600; font-size: 28px; color: var(--muted); margin-bottom: 12px; white-space: nowrap; }
+.s02 .s02-head .n { color: var(--accent); margin-right: 10px; }
+.s02 .s02-box { width: 320px; height: 320px; border-radius: 14px; border: 2px solid var(--line); box-sizing: border-box; overflow: hidden; }
+.s02 .s02-pic { width: 316px; height: 316px; }
+.s02 .s02-cap { margin: 16px 0 0; font-size: 28px; line-height: 1.25; text-align: center; white-space: nowrap; }
+.s02 .s02-eqs { display: flex; justify-content: center; gap: 110px; margin-top: 34px; min-height: 120px; }
+.s02 .s02-eq { display: flex; flex-direction: column; align-items: center; }
+.s02 .s02-tag { font-size: 24px; color: var(--muted); }
+.s02 .s02-eq .eq { margin: 0; font-size: 42px; }

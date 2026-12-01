@@ -1,0 +1,4 @@
+/* 12-sampling: the pulsing "new point?" marker */
+.s12 .s12-pulse { transform-box: fill-box; transform-origin: center; animation: s12-pulse 1.7s ease-in-out infinite; }
+@keyframes s12-pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.35); opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .s12 .s12-pulse { animation: none; } }

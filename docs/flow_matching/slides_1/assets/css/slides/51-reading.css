@@ -1,0 +1,10 @@
+/* 51-reading: an aligned reference list in three groups */
+.s51 .s51-list { display: grid; grid-template-columns: 170px 300px 66px 1fr 280px; column-gap: 0; row-gap: 0; font-size: 24px; line-height: 1.3; align-items: start; }
+.s51 .s51-list > div { padding: 9px 22px 9px 0; }
+.s51 .s51-list > div:nth-child(5n) { padding-right: 0; }
+.s51 .s51-g { font-family: var(--font-display); font-weight: 600; font-size: 28px; line-height: 31px; color: var(--accent); }
+.s51 .s51-first { border-top: 2px solid var(--line); padding-top: 16px !important; }
+.s51 .s51-yr { color: var(--muted); }
+.s51 .s51-t { font-style: italic; }
+.s51 .s51-t b { font-style: normal; }
+.s51 .s51-id { font-family: var(--font-mono); font-size: 19px; line-height: 1.6; color: var(--muted); white-space: nowrap; }
