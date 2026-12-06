@@ -30,7 +30,7 @@ To get a notebook on your machine, open its GitHub link and click *Download raw 
    [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/DavidBert/AIF/blob/main/flow_matching/FlowMatching_TP2.ipynb)<br>
    Solution: [GitHub](https://github.com/DavidBert/AIF/blob/solutions/flow_matching/FlowMatching_TP2_solution.ipynb)
    [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/DavidBert/AIF/blob/solutions/flow_matching/FlowMatching_TP2_solution.ipynb)
-3. **Controlling a flow model:** image-to-image, inpainting, inversion, and teaching the model a new subject with LoRA.
+3. **Inside a text-to-image flow model:** use a `diffusers` pipeline, take it apart (autoencoder, text encoder, transformer, scheduler), write your own sampler with guidance, then edit real photos by inversion, image-to-image and inpainting.
    [GitHub](https://github.com/DavidBert/AIF/blob/main/flow_matching/FlowMatching_TP3.ipynb)
    [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/DavidBert/AIF/blob/main/flow_matching/FlowMatching_TP3.ipynb)<br>
    Solution: [GitHub](https://github.com/DavidBert/AIF/blob/solutions/flow_matching/FlowMatching_TP3_solution.ipynb)
