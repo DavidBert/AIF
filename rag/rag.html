@@ -258,11 +258,11 @@
             
             <li class="nav-item" data-bs-level="1"><a href="#retrieval-augmented-generation" class="nav-link">Retrieval-Augmented Generation</a>
               <ul class="nav flex-column">
-            <li class="nav-item" data-bs-level="2"><a href="#course" class="nav-link">Course :</a>
+            <li class="nav-item" data-bs-level="2"><a href="#course" class="nav-link">Course</a>
               <ul class="nav flex-column">
               </ul>
             </li>
-            <li class="nav-item" data-bs-level="2"><a href="#you-need-to-import-the-following-docs-in-the-google-colab-environment-or-on-your-local-machine-to-run-the-practical-session" class="nav-link">You need to import the following docs in the google colab environment or on your local machine to run the practical session.</a>
+            <li class="nav-item" data-bs-level="2"><a href="#practical-sessions" class="nav-link">Practical sessions</a>
               <ul class="nav flex-column">
               </ul>
             </li>
@@ -274,18 +274,33 @@
                     <div class="col-md-9" role="main">
 
 <h1 id="retrieval-augmented-generation">Retrieval-Augmented Generation</h1>
-<h3 id="by-anthony-reveillac">By <a href="https://anthonyreveillac.github.io/Web-Site/">Anthony Reveillac</a></h3>
-<h2 id="course">Course :</h2>
+<h3 id="by-anthony-reveillac">By <a href="https://anthonyreveillac.github.io/Web-Site/">Anthony Réveillac</a></h3>
+<h2 id="course">Course</h2>
 <p><a href="https://anthonyreveillac.github.io/Web-Site/Teaching/RAG%20in%20a%20nutshell/">Course</a></p>
-<p><a href="https://minhaskamal.github.io/DownGit/#/home?url=https://github.com/DavidBert/AIF/blob/main/rag/AIF_RAG1.ipynb">Practical session 1</a>
-<a href="https://colab.research.google.com/github/DavidBert/AIF/blob/main/rag/AIF_RAG1.ipynb"><img alt="Open In Colab" src="https://colab.research.google.com/assets/colab-badge.svg" /></a></p>
-<h2 id="you-need-to-import-the-following-docs-in-the-google-colab-environment-or-on-your-local-machine-to-run-the-practical-session">You need to import the following docs in the google colab environment or on your local machine to run the practical session.</h2>
-<p><a href="https://github.com/DavidBert/AIF/tree/main/rag/Docs">Docs</a></p>
-<p><a href="https://minhaskamal.github.io/DownGit/#/home?url=https://https://github.com/DavidBert/AIF/blob/solutions/rag/AIF_RAG1_correction.ipynb">Solution 2</a>
-<a href="https://colab.research.google.com/github/DavidBert/AIF/blob/solutions/rag/AIF_RAG1_correction.ipynb"><img alt="Open In Colab" src="https://colab.research.google.com/assets/colab-badge.svg" /></a></p>
-<p><a href="https://minhaskamal.github.io/DownGit/#/home?url=https://https://github.com/DavidBert/AIF/blob/solutions/rag/solutions/AIF_RAG2_correction.ipynb">Practical session  2 with solution</a>
-<a href="https://colab.research.google.com/github/DavidBert/AIF/blob/solutions/rag/solutions/AIF_RAG2_correction.ipynb"><img alt="Open In Colab" src="https://colab.research.google.com/assets/colab-badge.svg" /></a></p>
-<p><a href="https://github.com/DavidBert/AIF/tree/solutions/rag/Docs">Docs2</a></p></div>
+<h2 id="practical-sessions">Practical sessions</h2>
+<p>To get a notebook on your machine, open its GitHub link and click <em>Download raw file</em> (the ⤓ button at the top right of the file).</p>
+<ol>
+<li><strong>RAG in a nutshell:</strong> build a RAG from scratch (foundation model, embedding model, splitter, retriever), then evaluate it and improve it with reranking.
+   <a href="https://github.com/DavidBert/AIF/blob/main/rag/AIF_RAG1.ipynb">GitHub</a>
+   <a href="https://colab.research.google.com/github/DavidBert/AIF/blob/main/rag/AIF_RAG1.ipynb"><img alt="Open In Colab" src="https://colab.research.google.com/assets/colab-badge.svg" /></a><br>
+   The notebook needs three folders next to it: <a href="https://github.com/DavidBert/AIF/tree/main/rag/Docs">Docs</a>, <a href="https://github.com/DavidBert/AIF/tree/main/rag/Docs2">Docs2</a> and <a href="https://github.com/DavidBert/AIF/tree/main/rag/solutions">solutions</a>. The solutions are given in the notebook: each cell to complete ends with a commented <code># %load solutions/...</code> line, uncomment it and run the cell twice.</li>
+<li><strong>Multimodal retrieval:</strong> encode texts and movie posters with CLIP, index them with ANNOY, and search images from a text or from an image.
+   <a href="https://github.com/DavidBert/AIF/blob/main/rag/AIF_RAG2.ipynb">GitHub</a>
+   <a href="https://colab.research.google.com/github/DavidBert/AIF/blob/main/rag/AIF_RAG2.ipynb"><img alt="Open In Colab" src="https://colab.research.google.com/assets/colab-badge.svg" /></a><br>
+   The notebook downloads the <a href="https://drive.google.com/file/d/1-1OSGlN2EOqyZuehBgpgI8FNOtK-caYf/view?usp=sharing">movie posters dataset</a> (the one of the project) into an <code>Images</code> folder next to it.</li>
+</ol>
+<h3 id="on-colab">On Colab</h3>
+<p>Use a GPU runtime (<em>Runtime → Change runtime type → T4 GPU</em>). Run this cell first to get the folders and the dependencies:</p>
+<pre><code class="language-python"># Lab 1: Docs, Docs2 and solutions folders
+!git clone --depth 1 --filter=blob:none --sparse https://github.com/DavidBert/AIF.git
+!cd AIF &amp;&amp; git sparse-checkout set rag
+!cp -r AIF/rag/Docs AIF/rag/Docs2 AIF/rag/solutions .
+
+# Lab 2: ANNOY (the images are downloaded by the notebook)
+!pip install -q annoy
+</code></pre>
+<h3 id="on-your-machine">On your machine</h3>
+<p>A conda environment for both labs: <a href="https://github.com/DavidBert/AIF/blob/main/rag/environment.yml">environment.yml</a>. The instructions are at the top of the file. The models are downloaded from Hugging Face the first time the notebooks run (about 8 GB).</p></div>
             </div>
         </div>
 
