@@ -1,0 +1,39 @@
+# Conda environment for the two RAG labs (INSA Toulouse — A. Réveillac)
+#   Lab 1: RAG from scratch + evaluation   (transformers, sentence-transformers)
+#   Lab 2: multimodal retrieval            (CLIP via sentence-transformers, annoy)
+#
+# Installation (once):
+#   conda env create -f environment.yml
+#   conda activate tp-rag
+#   python -m ipykernel install --user --name tp-rag --display-name "TP RAG"
+#
+# Then open the notebooks with:  jupyter lab   (kernel "TP RAG")
+#
+# PyTorch comes from conda-forge: the GPU version is installed automatically when an
+# NVIDIA GPU is detected, the CPU version otherwise; on Apple Silicon Macs the GPU (MPS)
+# is used by the notebooks.
+#
+# The models are downloaded from Hugging Face the first time the notebooks are run
+# (about 8 GB in total, mostly SmolLM3-3B used as a judge in Lab 1).
+
+name: tp-rag
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  # Deep learning
+  - pytorch>=2.4
+  - transformers>=4.53
+  - sentence-transformers>=3.0
+  # Lab 2: approximate nearest neighbours index
+  - python-annoy
+  # Data and plots
+  - numpy
+  - pandas
+  - matplotlib
+  - pillow
+  - tqdm
+  # Notebooks
+  - jupyterlab
+  - ipykernel
+  - ipywidgets

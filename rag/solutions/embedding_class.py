@@ -5,15 +5,15 @@ class EmbeddingModel():
         # EMBEDD_MODEL_PATH is the name of the embedding model used within the SentenceTransformer lib
 
         self.Embedmodel=SentenceTransformer(EMBEDD_MODEL_PATH).to(device)
-        self.dim=SentenceTransformer(EMBEDD_MODEL_PATH).get_sentence_embedding_dimension()
+        self.dim=self.Embedmodel.get_sentence_embedding_dimension()
 
 
     def get_embeddings(self,texts):
         
-        # texts is a list of strings (which is supposed to be the list of chinks; without the source)
+        # texts is a list of strings (which is supposed to be the list of chunks; without the source)
         # we return embeddings of torch type with shape (len(texts),self.dim)
 
-        embeddings=self.Embedmodel.encode(texts,convert_to_tensor=True).to(device)
+        embeddings=self.Embedmodel.encode(texts,convert_to_tensor=True,normalize_embeddings=True).to(device)
         return embeddings
     
 
