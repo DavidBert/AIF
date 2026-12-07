@@ -1,9 +1,13 @@
 # Retrieval-Augmented Generation
 ### By [Anthony Réveillac](https://anthonyreveillac.github.io/Web-Site/)
 
-## Course
+## Course slides
 
-[Course](https://anthonyreveillac.github.io/Web-Site/Teaching/RAG%20in%20a%20nutshell/)
+<iframe src="slides/index.html" width="100%" style="aspect-ratio: 1280 / 760; border: 1px solid #ddd;" allow="fullscreen" allowfullscreen></iframe>
+
+<a href="slides/index.html" target="_blank">Open the slides in a new tab</a>
+
+The course is also available as a [web page](https://anthonyreveillac.github.io/Web-Site/Teaching/RAG%20in%20a%20nutshell/).
 
 ## Practical sessions
 
